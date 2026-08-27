@@ -1,0 +1,14 @@
+{
+  "name": "emhx-downcharter-generator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "test:web": "node --test tests/test_sng_handler.mjs",
+    "check:web": "npm run build:web && npm run test:web"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

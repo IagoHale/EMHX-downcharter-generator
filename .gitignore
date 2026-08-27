@@ -1,0 +1,9 @@
+*.code-workspace
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+.ruff_*
+.pytest_*
+.DS_Store
+tmp/
