@@ -24,6 +24,8 @@ var CloneHeroTools = (() => {
   var app_exports = {};
   __export(app_exports, {
     AppController: () => AppController,
+    DtaParser: () => DtaParser,
+    Rb3ConHandler: () => Rb3ConHandler,
     SngHandler: () => SngHandler
   });
 
@@ -379,10 +381,12 @@ ${downchartedNotes}
               note,
               velocity
             });
-          } else if (eventType === 11 || eventType === 14) {
+          } else if (eventType === 11 || eventType === 14 || eventType === 10) {
             offset += 2;
           } else if (eventType === 12 || eventType === 13) {
             offset += 1;
+          } else {
+            offset++;
           }
         }
         tracks.push(events);
@@ -1045,10 +1049,10 @@ ${downchartedNotes}
       log("Generating Hard, Medium, and Easy difficulties...");
       const result = DownchartEngine.processChart(chartContent, options);
       if (!result.modified) {
-        log("\u2139 Chart already has all difficulties or has no Expert track.");
+        log("ℹ Chart already has all difficulties or has no Expert track.");
       } else {
         const genSummary = result.stats.instruments.map((i) => `${i.instrument}: +[${i.generated.join(", ")}]`).join("; ");
-        log(`\u2713 Generated difficulties: ${genSummary}`);
+        log(`✓ Generated difficulties: ${genSummary}`);
       }
       zip.file(targetChartPath, result.chartText);
       const parsedChart = ChartParser.parse(result.chartText);
@@ -1066,7 +1070,7 @@ ${downchartedNotes}
         compression: "DEFLATE",
         compressionOptions: { level: 6 }
       });
-      log(`\u2713 Successfully processed ${zipFile.name}`);
+      log(`✓ Successfully processed ${zipFile.name}`);
       return {
         success: true,
         originalName: zipFile.name,
@@ -1681,10 +1685,10 @@ ${downchartedNotes}
       log("Generating Hard, Medium, and Easy difficulties...");
       const result = DownchartEngine.processChart(chartContent, options);
       if (!result.modified) {
-        log("\u2139 Chart already has all difficulties or has no Expert track.");
+        log("ℹ Chart already has all difficulties or has no Expert track.");
       } else {
         const genSummary = result.stats.instruments.map((i) => `${i.instrument}: +[${i.generated.join(", ")}]`).join("; ");
-        log(`\u2713 Generated difficulties: ${genSummary}`);
+        log(`✓ Generated difficulties: ${genSummary}`);
       }
       parsedSng.files.set(chartKey, textEncoder.encode(result.chartText));
       const parsedChart = ChartParser.parse(result.chartText);
@@ -1699,7 +1703,7 @@ ${downchartedNotes}
       log("Repacking .sng package...");
       const outputBuffer = this.generate(parsedSng);
       const outputBlob = new Blob([outputBuffer], { type: "application/octet-stream" });
-      log(`\u2713 Successfully processed ${sngFile.name}`);
+      log(`✓ Successfully processed ${sngFile.name}`);
       return {
         success: true,
         originalName: sngFile.name,
@@ -1719,19 +1723,632 @@ ${downchartedNotes}
   __publicField(SngHandler, "HEADER_LENGTH", 6 + 4 + 16);
   __publicField(SngHandler, "UINT64_SIZE", 8);
 
+  // web/js/dta-parser.js
+  var DtaParser = class {
+    /**
+     * Tokenize DTA text into a stream of tokens.
+     * Handles strings ('...', "..."), symbols, numbers, and parentheses.
+     * Ignores comments (;, //, #).
+     * 
+     * @param {string} dtaText 
+     * @returns {string[]}
+     */
+    static tokenize(dtaText) {
+      const tokens = [];
+      let i = 0;
+      const len = dtaText.length;
+      while (i < len) {
+        const c = dtaText[i];
+        if (c === " " || c === "	" || c === "\r" || c === "\n") {
+          i++;
+          continue;
+        }
+        if (c === ";" || c === "#" || c === "/" && i + 1 < len && dtaText[i + 1] === "/") {
+          while (i < len && dtaText[i] !== "\n" && dtaText[i] !== "\r") {
+            i++;
+          }
+          continue;
+        }
+        if (c === "/" && i + 1 < len && dtaText[i + 1] === "*") {
+          i += 2;
+          while (i + 1 < len && !(dtaText[i] === "*" && dtaText[i + 1] === "/")) {
+            i++;
+          }
+          i += 2;
+          continue;
+        }
+        if (c === "(" || c === ")") {
+          tokens.push(c);
+          i++;
+          continue;
+        }
+        if (c === '"') {
+          let str = "";
+          i++;
+          while (i < len && dtaText[i] !== '"') {
+            if (dtaText[i] === "\\" && i + 1 < len) {
+              i++;
+              if (dtaText[i] === "n") str += "\n";
+              else if (dtaText[i] === "t") str += "	";
+              else if (dtaText[i] === '"') str += '"';
+              else if (dtaText[i] === "\\") str += "\\";
+              else str += dtaText[i];
+            } else {
+              str += dtaText[i];
+            }
+            i++;
+          }
+          if (i < len && dtaText[i] === '"') i++;
+          tokens.push(`"${str}"`);
+          continue;
+        }
+        if (c === "'") {
+          let str = "";
+          i++;
+          while (i < len && dtaText[i] !== "'") {
+            if (dtaText[i] === "\\" && i + 1 < len) {
+              i++;
+              str += dtaText[i];
+            } else {
+              str += dtaText[i];
+            }
+            i++;
+          }
+          if (i < len && dtaText[i] === "'") i++;
+          tokens.push(str);
+          continue;
+        }
+        let token = "";
+        while (i < len && dtaText[i] !== " " && dtaText[i] !== "	" && dtaText[i] !== "\r" && dtaText[i] !== "\n" && dtaText[i] !== "(" && dtaText[i] !== ")" && dtaText[i] !== ";" && dtaText[i] !== "#") {
+          token += dtaText[i];
+          i++;
+        }
+        if (token.length > 0) {
+          tokens.push(token);
+        }
+      }
+      return tokens;
+    }
+    /**
+     * Parse token stream into S-expression AST (nested arrays).
+     * 
+     * @param {string[]} tokens 
+     * @returns {Array}
+     */
+    static parseAst(tokens) {
+      let cursor = 0;
+      function parseNode() {
+        if (cursor >= tokens.length) return null;
+        const tok = tokens[cursor++];
+        if (tok === "(") {
+          const list = [];
+          while (cursor < tokens.length && tokens[cursor] !== ")") {
+            const item = parseNode();
+            if (item !== null) list.push(item);
+          }
+          if (cursor < tokens.length && tokens[cursor] === ")") {
+            cursor++;
+          }
+          return list;
+        }
+        if (tok.startsWith('"') && tok.endsWith('"')) {
+          return tok.slice(1, -1);
+        }
+        return tok;
+      }
+      const root = [];
+      while (cursor < tokens.length) {
+        const node = parseNode();
+        if (node !== null) root.push(node);
+      }
+      return root;
+    }
+    /**
+     * Parse a Rock Band songs.dta text into a structured metadata object.
+     * 
+     * @param {string} dtaText 
+     * @returns {Object}
+     */
+    static parse(dtaText) {
+      const tokens = this.tokenize(dtaText);
+      const ast = this.parseAst(tokens);
+      let songNode = null;
+      if (Array.isArray(ast) && ast.length > 0) {
+        if (Array.isArray(ast[0])) {
+          songNode = ast[0];
+        } else {
+          songNode = ast;
+        }
+      }
+      const meta = {
+        shortname: "",
+        name: "Unknown Title",
+        artist: "Unknown Artist",
+        album: "",
+        year: "",
+        charter: "",
+        genre: "",
+        sub_genre: "",
+        album_track: "",
+        track_count: "",
+        song_length: 0,
+        preview_start_time: 0,
+        preview_end_time: 0,
+        hopo_frequency: 170,
+        diff_band: -1,
+        diff_guitar: -1,
+        diff_bass: -1,
+        diff_drums: -1,
+        diff_keys: -1,
+        diff_vocals: -1,
+        diff_guitar_real: -1,
+        diff_bass_real: -1,
+        diff_drums_real: -1,
+        diff_keys_real: -1,
+        diff_vocals_harm: -1,
+        loading_phrase: "",
+        raw: {}
+      };
+      if (!songNode || !Array.isArray(songNode)) {
+        return meta;
+      }
+      if (typeof songNode[0] === "string" && songNode[0] !== "(") {
+        meta.shortname = songNode[0];
+      }
+      function extractProperties(nodes) {
+        if (!Array.isArray(nodes)) return;
+        for (const item of nodes) {
+          if (!Array.isArray(item) || item.length < 2) continue;
+          const key = String(item[0]).toLowerCase();
+          const val = item[1];
+          meta.raw[key] = val;
+          switch (key) {
+            case "name":
+              meta.name = String(val);
+              break;
+            case "artist":
+              meta.artist = String(val);
+              break;
+            case "album_name":
+              meta.album = String(val);
+              break;
+            case "album_track_number":
+            case "track_number":
+              meta.album_track = String(val);
+              break;
+            case "year_released":
+            case "year_recorded":
+              meta.year = String(val);
+              break;
+            case "author":
+            case "charter":
+            case "author_name":
+              meta.charter = String(val);
+              break;
+            case "genre":
+              meta.genre = String(val);
+              break;
+            case "sub_genre":
+              meta.sub_genre = String(val).replace(/^subgenre_/, "");
+              break;
+            case "song_length":
+              meta.song_length = parseInt(val, 10) || 0;
+              break;
+            case "loading_phrase":
+              meta.loading_phrase = String(val);
+              break;
+            case "preview":
+              if (Array.isArray(item) && item.length >= 3) {
+                meta.preview_start_time = parseInt(item[1], 10) || 0;
+                meta.preview_end_time = parseInt(item[2], 10) || 0;
+              } else if (parseInt(val, 10)) {
+                meta.preview_start_time = parseInt(val, 10);
+              }
+              break;
+            case "song":
+              if (Array.isArray(val)) {
+                extractSongBlock(item);
+              }
+              break;
+            case "rank":
+              if (Array.isArray(item)) {
+                extractRankBlock(item);
+              }
+              break;
+            default:
+              break;
+          }
+        }
+      }
+      function extractSongBlock(songBlock) {
+        for (const prop of songBlock) {
+          if (!Array.isArray(prop) || prop.length < 2) continue;
+          const subKey = String(prop[0]).toLowerCase();
+          const subVal = prop[1];
+          if (subKey === "hopo_threshold") {
+            meta.hopo_frequency = parseInt(subVal, 10) || 170;
+          }
+          if (subKey === "vocal_parts") {
+            meta.diff_vocals_harm = parseInt(subVal, 10) || 1;
+          }
+        }
+      }
+      function extractRankBlock(rankBlock) {
+        for (const rankProp of rankBlock) {
+          if (!Array.isArray(rankProp) || rankProp.length < 2) continue;
+          const inst = String(rankProp[0]).toLowerCase();
+          const rVal = parseInt(rankProp[1], 10) || 0;
+          switch (inst) {
+            case "band":
+              meta.diff_band = rVal;
+              break;
+            case "guitar":
+              meta.diff_guitar = rVal;
+              break;
+            case "bass":
+              meta.diff_bass = rVal;
+              break;
+            case "drum":
+            case "drums":
+              meta.diff_drums = rVal;
+              break;
+            case "keys":
+              meta.diff_keys = rVal;
+              break;
+            case "vocals":
+              meta.diff_vocals = rVal;
+              break;
+            case "real_guitar":
+              meta.diff_guitar_real = rVal;
+              break;
+            case "real_bass":
+              meta.diff_bass_real = rVal;
+              break;
+            case "real_keys":
+              meta.diff_keys_real = rVal;
+              break;
+            case "real_drum":
+            case "real_drums":
+              meta.diff_drums_real = rVal;
+              break;
+          }
+        }
+      }
+      extractProperties(songNode);
+      if (!meta.charter && meta.raw.ugc_author) {
+        meta.charter = String(meta.raw.ugc_author);
+      }
+      return meta;
+    }
+    /**
+     * Generate a standard Clone Hero song.ini string from parsed DTA metadata.
+     * 
+     * @param {Object} meta 
+     * @returns {string}
+     */
+    static generateIni(meta) {
+      const lines = [
+        "[Song]",
+        `name = ${meta.name || "Unknown Title"}`,
+        `artist = ${meta.artist || "Unknown Artist"}`
+      ];
+      if (meta.album) lines.push(`album = ${meta.album}`);
+      if (meta.genre) lines.push(`genre = ${meta.genre}`);
+      if (meta.sub_genre) lines.push(`sub_genre = ${meta.sub_genre}`);
+      if (meta.year) lines.push(`year = ${meta.year}`);
+      if (meta.charter) lines.push(`charter = ${meta.charter}`);
+      if (meta.album_track) lines.push(`album_track = ${meta.album_track}`);
+      if (meta.song_length) lines.push(`song_length = ${meta.song_length}`);
+      if (meta.preview_start_time) lines.push(`preview_start_time = ${meta.preview_start_time}`);
+      if (meta.loading_phrase) lines.push(`loading_phrase = ${meta.loading_phrase}`);
+      if (meta.hopo_frequency) lines.push(`hopo_frequency = ${meta.hopo_frequency}`);
+      if (meta.diff_band >= 0) lines.push(`diff_band = ${meta.diff_band}`);
+      if (meta.diff_guitar >= 0) lines.push(`diff_guitar = ${meta.diff_guitar}`);
+      if (meta.diff_bass >= 0) lines.push(`diff_bass = ${meta.diff_bass}`);
+      if (meta.diff_drums >= 0) lines.push(`diff_drums = ${meta.diff_drums}`);
+      if (meta.diff_keys >= 0) lines.push(`diff_keys = ${meta.diff_keys}`);
+      if (meta.diff_vocals >= 0) lines.push(`diff_vocals = ${meta.diff_vocals}`);
+      if (meta.diff_guitar_real >= 0) lines.push(`diff_guitar_real = ${meta.diff_guitar_real}`);
+      if (meta.diff_bass_real >= 0) lines.push(`diff_bass_real = ${meta.diff_bass_real}`);
+      if (meta.diff_drums_real >= 0) lines.push(`diff_drums_real = ${meta.diff_drums_real}`);
+      if (meta.diff_keys_real >= 0) lines.push(`diff_keys_real = ${meta.diff_keys_real}`);
+      if (meta.diff_vocals_harm >= 0) lines.push(`diff_vocals_harm = ${meta.diff_vocals_harm}`);
+      return lines.join("\n") + "\n";
+    }
+  };
+
+  // web/js/rb3con-handler.js
+  var Rb3ConHandler = class {
+    /**
+     * Check if ArrayBuffer or Uint8Array begins with CON / LIVE / PIRS magic header.
+     * 
+     * @param {ArrayBuffer|Uint8Array} data 
+     * @returns {boolean}
+     */
+    static isRb3Con(data) {
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+      if (bytes.length < 4) return false;
+      const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+      return magic === "CON " || magic === "LIVE" || magic === "PIRS";
+    }
+    /**
+     * Calculate physical byte offset for STFS data block.
+     * STFS Type 0 Packages feature Level 0 hash tables every 170 (0xAA) data blocks,
+     * Level 1 tables every 28,900 blocks, and Level 2 tables every 4,913,000 blocks.
+     * 
+     * @param {number} dataBlock 
+     * @returns {number}
+     */
+    static getPhysicalBlockOffset(dataBlock) {
+      const lvl0 = Math.floor(dataBlock / 170);
+      const lvl1 = Math.floor(dataBlock / 28900);
+      const lvl2 = Math.floor(dataBlock / 4913e3);
+      const tables = 1 + lvl0 + lvl1 + lvl2;
+      return 45056 + (dataBlock + tables) * 4096;
+    }
+    /**
+     * Parse an STFS container into a Map of extracted files.
+     * 
+     * @param {ArrayBuffer|Uint8Array} buffer 
+     * @returns {{ files: Map<string, Uint8Array>, descriptor: Object }}
+     */
+    static parseStfs(buffer) {
+      const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (data.length < 49152) {
+        throw new Error("Invalid STFS package: File is too small to contain valid headers");
+      }
+      const magic = String.fromCharCode(data[0], data[1], data[2], data[3]);
+      if (magic !== "CON " && magic !== "LIVE" && magic !== "PIRS") {
+        throw new Error(`Unsupported package magic: "${magic}" (expected CON, LIVE, or PIRS)`);
+      }
+      let descOffset = 889;
+      if (data[descOffset] !== 36) {
+        for (let i = 768; i < 4096; i++) {
+          if (data[i] === 36 && data[i + 1] === 0) {
+            descOffset = i;
+            break;
+          }
+        }
+      }
+      const blockSep = data[descOffset + 2] || 1;
+      const fileTableBlockCount = view.getUint16(descOffset + 3, true);
+      const fileTableBlockNum = data[descOffset + 5] | data[descOffset + 6] << 8 | data[descOffset + 7] << 16;
+      const descriptor = {
+        magic,
+        blockSep,
+        fileTableBlockCount,
+        fileTableBlockNum
+      };
+      const files = /* @__PURE__ */ new Map();
+      const decoder = new TextDecoder("utf-8");
+      const totalDirBlocks = Math.max(1, fileTableBlockCount);
+      for (let db = 0; db < totalDirBlocks; db++) {
+        const dirBlockNum = fileTableBlockNum + db;
+        const dirOffset = this.getPhysicalBlockOffset(dirBlockNum);
+        if (dirOffset + 4096 > data.length) break;
+        for (let entryIdx = 0; entryIdx < 64; entryIdx++) {
+          const entryOffset = dirOffset + entryIdx * 64;
+          const nameLenAndFlags = data[entryOffset + 40];
+          const nameLen = nameLenAndFlags & 63;
+          const isDir = (nameLenAndFlags & 128) !== 0;
+          if (nameLen === 0 || nameLen > 40) continue;
+          let name = "";
+          try {
+            name = decoder.decode(data.subarray(entryOffset, entryOffset + nameLen));
+          } catch {
+            name = String.fromCharCode(...data.subarray(entryOffset, entryOffset + nameLen));
+          }
+          if (isDir) {
+            continue;
+          }
+          const allocBlocks = data[entryOffset + 41] | data[entryOffset + 42] << 8 | data[entryOffset + 43] << 16;
+          const startBlock = data[entryOffset + 47] | data[entryOffset + 48] << 8 | data[entryOffset + 49] << 16;
+          const fileSize = data[entryOffset + 52] * 16777216 + (data[entryOffset + 53] << 16) + (data[entryOffset + 54] << 8) + data[entryOffset + 55];
+          if (fileSize <= 0 || allocBlocks <= 0) continue;
+          const fileBuffer = new Uint8Array(fileSize);
+          let bytesWritten = 0;
+          for (let b = 0; b < allocBlocks && bytesWritten < fileSize; b++) {
+            const currentBlock = startBlock + b;
+            const blockOffset = this.getPhysicalBlockOffset(currentBlock);
+            if (blockOffset >= data.length) break;
+            const toRead = Math.min(4096, fileSize - bytesWritten, data.length - blockOffset);
+            if (toRead <= 0) break;
+            fileBuffer.set(data.subarray(blockOffset, blockOffset + toRead), bytesWritten);
+            bytesWritten += toRead;
+          }
+          files.set(name, fileBuffer);
+        }
+      }
+      return { files, descriptor };
+    }
+    /**
+     * Extract standard OGG Vorbis audio from Rock Band .mogg container.
+     * Unencrypted C3 moggs have header 0x0A (or 0x01) with OggS offset at bytes 4..7.
+     * 
+     * @param {Uint8Array} moggData 
+     * @returns {Uint8Array}
+     */
+    static extractOggFromMogg(moggData) {
+      if (!moggData || moggData.length < 16) {
+        throw new Error("Invalid MOGG file: data is empty or too short");
+      }
+      const oggOffset = moggData[4] | moggData[5] << 8 | moggData[6] << 16 | moggData[7] << 24;
+      if (oggOffset > 0 && oggOffset + 4 <= moggData.length && moggData[oggOffset] === 79 && // 'O'
+      moggData[oggOffset + 1] === 103 && // 'g'
+      moggData[oggOffset + 2] === 103 && // 'g'
+      moggData[oggOffset + 3] === 83) {
+        return moggData.subarray(oggOffset);
+      }
+      const scanLimit = Math.min(moggData.length - 4, 65536);
+      for (let i = 0; i < scanLimit; i++) {
+        if (moggData[i] === 79 && moggData[i + 1] === 103 && moggData[i + 2] === 103 && moggData[i + 3] === 83) {
+          return moggData.subarray(i);
+        }
+      }
+      return moggData;
+    }
+    /**
+     * Process a single .rb3con / CON file.
+     * Unpacks STFS, parses songs.dta, extracts audio, converts chart/MIDI, and builds a Clone Hero ZIP package.
+     * 
+     * @param {File|Blob} file 
+     * @param {Object} options { forceReplace: boolean }
+     * @param {Function} onProgress 
+     * @returns {Promise<{ success: boolean, originalName: string, outputBlob: Blob, songInfo: Object, chartText: string, logs: string[] }>}
+     */
+    static async processRb3ConFile(file, options = {}, onProgress = () => {
+    }) {
+      const logs = [];
+      const log = (msg) => {
+        logs.push(msg);
+        onProgress(msg);
+      };
+      log(`Opening Rock Band CON package: ${file.name}...`);
+      const arrayBuffer = await file.arrayBuffer();
+      const data = new Uint8Array(arrayBuffer);
+      log("Unpacking STFS filesystem container...");
+      const { files } = this.parseStfs(data);
+      log(`Extracted ${files.size} file(s) from package`);
+      let dtaBuffer = null;
+      let midiBuffer = null;
+      let moggBuffer = null;
+      let albumArtBuffer = null;
+      for (const [name, buf] of files.entries()) {
+        const lower = name.toLowerCase();
+        if (lower.endsWith("songs.dta")) {
+          dtaBuffer = buf;
+        } else if (lower.endsWith(".mid") || lower.endsWith(".midi")) {
+          midiBuffer = buf;
+        } else if (lower.endsWith(".mogg")) {
+          moggBuffer = buf;
+        } else if (lower.endsWith(".png") && !albumArtBuffer) {
+          albumArtBuffer = buf;
+        }
+      }
+      if (!dtaBuffer) {
+        log("⚠ Warning: songs.dta not found in package. Using default metadata.");
+      }
+      let metadata = {};
+      let iniContent = "";
+      if (dtaBuffer) {
+        try {
+          const dtaText = new TextDecoder("utf-8").decode(dtaBuffer);
+          metadata = DtaParser.parse(dtaText);
+          iniContent = DtaParser.generateIni(metadata);
+          log(`Metadata: "${metadata.name}" by "${metadata.artist}" (Charter: ${metadata.charter || "N/A"})`);
+        } catch (e) {
+          log(`⚠ Error parsing songs.dta: ${e.message}`);
+        }
+      }
+      if (!iniContent) {
+        const fallbackMeta = {
+          name: file.name.replace(/\.(rb3con|con|live|pirs)$/i, ""),
+          artist: "Unknown Artist"
+        };
+        iniContent = DtaParser.generateIni(fallbackMeta);
+        metadata = fallbackMeta;
+      }
+      let chartContent = "";
+      let parsedChart = null;
+      if (midiBuffer) {
+        log("Converting Rock Band MIDI tracks to notes.chart...");
+        const songMeta = {
+          name: metadata.name,
+          artist: metadata.artist,
+          charter: metadata.charter,
+          album: metadata.album,
+          year: metadata.year
+        };
+        try {
+          chartContent = MidiConverter.convert(midiBuffer, songMeta);
+          log("Running Downchart Engine for missing difficulties...");
+          const downchartResult = DownchartEngine.processChart(chartContent, options);
+          chartContent = downchartResult.chartText || chartContent;
+          if (downchartResult.modified) {
+            const genSummary = (downchartResult.stats?.instruments || []).map((i) => `${i.instrument}: +[${i.generated.join(", ")}]`).join("; ");
+            log(`✓ Generated difficulties: ${genSummary}`);
+          } else {
+            log("ℹ Chart already has full difficulties or unmodified tracks.");
+          }
+          parsedChart = ChartParser.parse(chartContent);
+        } catch (e) {
+          log(`⚠ Error converting MIDI to chart: ${e.message}`);
+        }
+      } else {
+        log("⚠ Warning: No MIDI note chart found inside package.");
+      }
+      if (!parsedChart) {
+        parsedChart = {
+          song: { name: metadata.name, artist: metadata.artist, resolution: 192 },
+          syncTrack: [{ pos: 0, type: "B", value: 120 }],
+          events: [],
+          sections: {},
+          stats: { instrumentsFound: ["Single"], totalNotes: {}, chords: {} }
+        };
+      }
+      let oggBuffer = null;
+      if (moggBuffer) {
+        log("Extracting and demuxing MOGG multi-channel audio to song.ogg...");
+        try {
+          oggBuffer = this.extractOggFromMogg(moggBuffer);
+          log(`✓ Extracted song.ogg (${(oggBuffer.length / (1024 * 1024)).toFixed(2)} MB)`);
+        } catch (e) {
+          log(`⚠ Error extracting audio: ${e.message}`);
+        }
+      }
+      log("Building Clone Hero song package (ZIP)...");
+      const JSZip = window.JSZip;
+      if (!JSZip) {
+        throw new Error("JSZip library is not loaded");
+      }
+      const zip = new JSZip();
+      const sanitizeFolder = (str) => (str || "Unknown Song").replace(/[<>:"/\\|?*]/g, "_").trim();
+      const folderName = sanitizeFolder(`${metadata.artist || "Unknown Artist"} - ${metadata.name || "Unknown Song"}`);
+      const folder = zip.folder(folderName);
+      folder.file("song.ini", iniContent);
+      if (chartContent) {
+        folder.file("notes.chart", chartContent);
+      }
+      if (oggBuffer) {
+        folder.file("song.ogg", oggBuffer);
+      }
+      if (albumArtBuffer) {
+        folder.file("album.png", albumArtBuffer);
+      }
+      const outputBlob = await zip.generateAsync({
+        type: "blob",
+        compression: "DEFLATE",
+        compressionOptions: { level: 6 }
+      });
+      const safeBaseName = sanitizeFolder(file.name.replace(/\.(rb3con|con|live|pirs)$/i, ""));
+      const outputName = `${safeBaseName}_CloneHero.zip`;
+      log(`✓ Successfully converted ${file.name} -> ${outputName}`);
+      return {
+        success: true,
+        originalName: file.name,
+        outputName,
+        outputBlob,
+        chartText: chartContent,
+        songInfo: parsedChart,
+        logs
+      };
+    }
+  };
+
   // web/js/i18n.js
   var translations = {
     en: {
       // Hero
       "hero.tagline": "Turn <span>Expert-Only Charts</span> into Full EMHX",
       "hero.sub": "Automatic Moonscraper-accurate downcharting from Expert to Hard, Medium, and Easy. Runs 100% locally in your browser with zero server uploads.",
-      "pill.formats": ".chart, .sng, .mid & .zip Support",
+      "pill.formats": ".chart, .sng, .mid, .rb3con & .zip Support",
       "pill.privacy": "100% Client-Side & Private",
       "pill.engine": "Moonscraper Downchart Algorithm",
       // Dropzone
       "dropzone.title": "Drag & Drop Songs Here",
-      "dropzone.subtitle": "Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.zip</code> song packages, or select a folder",
-      "btn.selectFiles": "Select Files (.zip, .sng, .chart, .mid)",
+      "dropzone.subtitle": "Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> song packages, or select a folder",
+      "btn.selectFiles": "Select Files (.zip, .sng, .rb3con, .chart, .mid)",
       "btn.selectFolder": "Select Song Folder",
       // Queue Panel
       "queue.title": "Songs Queue",
@@ -1747,7 +2364,7 @@ ${downchartedNotes}
       // Status Badges
       "status.pending": "Pending",
       "status.processing": "Processing...",
-      "status.done": "\u2713 Fixed (EMHX)",
+      "status.done": "✓ Fixed (EMHX)",
       "status.error": "Error: {msg}",
       // Inspector
       "inspector.title": "Live Chart Inspector & Highway",
@@ -1773,28 +2390,28 @@ ${downchartedNotes}
       "stat.res": "Resolution",
       // Config Panel
       "config.title": "Downchart Generation Rules",
-      "config.desc": "Calculated according to Moonscraper standards: Medium limits to 8th notes and 2-note chords (remaps Orange 4 \u2192 Blue 3); Easy limits to quarter notes and 1 note (remaps Blue/Orange \u22653 \u2192 Yellow 2).",
+      "config.desc": "Calculated according to Moonscraper standards: Medium limits to 8th notes and 2-note chords (remaps Orange 4 → Blue 3); Easy limits to quarter notes and 1 note (remaps Blue/Orange ≥3 → Yellow 2).",
       "config.forceReplace": "Overwrite existing lower difficulties (Force Replace)",
       // Footer
       "footer.credits": 'Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (this project).'
     },
     "pt-br": {
       // Hero
-      "hero.tagline": "Converta <span>Charts S\xF3-Expert</span> em EMHX Completo",
-      "hero.sub": "Downcharting autom\xE1tico id\xEAntico ao Moonscraper de Expert para Hard, Medium e Easy. Executa 100% no seu navegador com zero uploads.",
-      "pill.formats": "Suporte a .chart, .sng, .mid e .zip",
+      "hero.tagline": "Converta <span>Charts Só-Expert</span> em EMHX Completo",
+      "hero.sub": "Downcharting automático idêntico ao Moonscraper de Expert para Hard, Medium e Easy. Executa 100% no seu navegador com zero uploads.",
+      "pill.formats": "Suporte a .chart, .sng, .mid, .rb3con e .zip",
       "pill.privacy": "100% No Navegador & Privado",
       "pill.engine": "Algoritmo de Downchart Moonscraper",
       // Dropzone
-      "dropzone.title": "Arraste & Solte as M\xFAsicas Aqui",
-      "dropzone.subtitle": "Solte arquivos <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.zip</code> ou selecione uma pasta",
-      "btn.selectFiles": "Selecionar Arquivos (.zip, .sng, .chart, .mid)",
-      "btn.selectFolder": "Selecionar Pasta de M\xFAsicas",
+      "dropzone.title": "Arraste & Solte as Músicas Aqui",
+      "dropzone.subtitle": "Solte arquivos <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> ou selecione uma pasta",
+      "btn.selectFiles": "Selecionar Arquivos (.zip, .sng, .rb3con, .chart, .mid)",
+      "btn.selectFolder": "Selecionar Pasta de Músicas",
       // Queue Panel
-      "queue.title": "Fila de M\xFAsicas",
-      "queue.songsCount": "{n} m\xFAsica",
-      "queue.songsCountPlural": "{n} m\xFAsicas",
-      "queue.empty": "Nenhuma m\xFAsica adicionada ainda. Arraste arquivos acima.",
+      "queue.title": "Fila de Músicas",
+      "queue.songsCount": "{n} música",
+      "queue.songsCountPlural": "{n} músicas",
+      "queue.empty": "Nenhuma música adicionada ainda. Arraste arquivos acima.",
       "btn.processAll": "Processar Todas",
       "btn.downloadAll": "Baixar Todas (ZIP)",
       "tooltip.clearQueue": "Limpar Fila",
@@ -1804,7 +2421,7 @@ ${downchartedNotes}
       // Status Badges
       "status.pending": "Pendente",
       "status.processing": "Processando...",
-      "status.done": "\u2713 Corrigido (EMHX)",
+      "status.done": "✓ Corrigido (EMHX)",
       "status.error": "Erro: {msg}",
       // Inspector
       "inspector.title": "Inspetor de Chart & Highway em Tempo Real",
@@ -1815,8 +2432,8 @@ ${downchartedNotes}
       // Difficulties
       "diff.expert": "Expert",
       "diff.hard": "Hard",
-      "diff.medium": "M\xE9dio",
-      "diff.easy": "F\xE1cil",
+      "diff.medium": "Médio",
+      "diff.easy": "Fácil",
       // Instruments
       "inst.Single": "Guitarra Solo",
       "inst.DoubleBass": "Baixo",
@@ -1827,13 +2444,13 @@ ${downchartedNotes}
       "stat.totalNotes": "Total de Notas",
       "stat.chords": "Acordes",
       "stat.bpm": "BPM",
-      "stat.res": "Resolu\xE7\xE3o",
+      "stat.res": "Resolução",
       // Config Panel
-      "config.title": "Regras de Gera\xE7\xE3o de Downchart",
-      "config.desc": "Calculado de acordo com o padr\xE3o do Moonscraper: M\xE9dio limita a colcheias e acordes de 2 notas (remapeia Laranja 4 \u2192 Azul 3); F\xE1cil limita a sem\xEDnimas e 1 nota (remapeia Azul/Laranja \u22653 \u2192 Amarelo 2).",
-      "config.forceReplace": "Sobrescrever dificuldades inferiores existentes (Substitui\xE7\xE3o For\xE7ada)",
+      "config.title": "Regras de Geração de Downchart",
+      "config.desc": "Calculado de acordo com o padrão do Moonscraper: Médio limita a colcheias e acordes de 2 notas (remapeia Laranja 4 → Azul 3); Fácil limita a semínimas e 1 nota (remapeia Azul/Laranja ≥3 → Amarelo 2).",
+      "config.forceReplace": "Sobrescrever dificuldades inferiores existentes (Substituição Forçada)",
       // Footer
-      "footer.credits": 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (reposit\xF3rio original) e <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (este projeto).'
+      "footer.credits": 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (repositório original) e <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (este projeto).'
     }
   };
   var I18n = class {
@@ -2323,7 +2940,7 @@ ${downchartedNotes}
       for (const file of fileList) {
         const name = file.name;
         const lower = name.toLowerCase();
-        if (lower.endsWith(".zip") || lower.endsWith(".sng") || lower.endsWith(".chart") || lower.endsWith(".mid") || lower.endsWith(".midi")) {
+        if (lower.endsWith(".zip") || lower.endsWith(".sng") || lower.endsWith(".chart") || lower.endsWith(".mid") || lower.endsWith(".midi") || lower.endsWith(".rb3con") || lower.endsWith(".con") || lower.endsWith(".live") || lower.endsWith(".pirs")) {
           const item = {
             id: `song_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
             file,
@@ -2376,7 +2993,7 @@ ${downchartedNotes}
             <div class="queue-item-title" title="${item.name}">${item.name}</div>
             <div class="queue-item-meta">
               <span>${sizeStr}</span>
-              <span>\u2022</span>
+              <span>•</span>
               ${statusBadge}
             </div>
           </div>
@@ -2457,6 +3074,8 @@ ${downchartedNotes}
           result = await SngHandler.processSngFile(item.file, options);
         } else if (lowerName.endsWith(".zip")) {
           result = await ZipHandler.processZipFile(item.file, options);
+        } else if (lowerName.endsWith(".rb3con") || lowerName.endsWith(".con") || lowerName.endsWith(".live") || lowerName.endsWith(".pirs")) {
+          result = await Rb3ConHandler.processRb3ConFile(item.file, options);
         } else {
           result = await ZipHandler.processSingleFile(item.file, options);
         }
@@ -2522,11 +3141,15 @@ ${downchartedNotes}
     downloadItem(item) {
       if (!item.processedData || !item.processedData.outputBlob) return;
       const blob = item.processedData.outputBlob;
-      let fileName = item.name;
-      if (item.name.toLowerCase().endsWith(".zip")) {
-        fileName = item.name.replace(/\.zip$/i, "_fixed.zip");
-      } else if (item.name.toLowerCase().endsWith(".sng")) {
-        fileName = item.name.replace(/\.sng$/i, "_fixed.sng");
+      let fileName = item.processedData.outputName || item.name;
+      if (!item.processedData.outputName) {
+        if (item.name.toLowerCase().endsWith(".zip")) {
+          fileName = item.name.replace(/\.zip$/i, "_fixed.zip");
+        } else if (item.name.toLowerCase().endsWith(".sng")) {
+          fileName = item.name.replace(/\.sng$/i, "_fixed.sng");
+        } else if (item.name.toLowerCase().match(/\.(rb3con|con|live|pirs)$/i)) {
+          fileName = item.name.replace(/\.(rb3con|con|live|pirs)$/i, "_CloneHero.zip");
+        }
       }
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -2551,6 +3174,8 @@ ${downchartedNotes}
           masterZip.file(item.name, item.processedData.chartText);
         } else if (item.name.toLowerCase().endsWith(".sng")) {
           masterZip.file(item.name.replace(/\.sng$/i, "_fixed.sng"), item.processedData.outputBlob);
+        } else if (item.processedData.outputName) {
+          masterZip.file(item.processedData.outputName, item.processedData.outputBlob);
         } else {
           masterZip.file(item.name.replace(/\.zip$/i, "_fixed.zip"), item.processedData.outputBlob);
         }

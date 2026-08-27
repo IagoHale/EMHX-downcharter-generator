@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>EMHX Downcharter Generator — Clone Hero Difficulties, SNG & MIDI Converter</title>
-  <meta name="description" content="Free, 100% serverless web tool for Clone Hero. Automatically downcharts Expert-only charts into Hard, Medium, and Easy using Moonscraper algorithms. Supports .chart, .sng, .mid, and .zip files.">
+  <meta name="description" content="Free, 100% serverless web tool for Clone Hero. Automatically downcharts Expert-only charts into Hard, Medium, and Easy using Moonscraper algorithms. Supports .chart, .sng, .mid, .rb3con, and .zip files.">
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -49,7 +49,7 @@
         Automatic Moonscraper-accurate downcharting from Expert to Hard, Medium, and Easy. Runs 100% locally in your browser with zero server uploads.
       </p>
       <div class="feature-pills">
-        <div class="pill"><span class="pill-dot green"></span> <span data-i18n="pill.formats">.chart, .sng, .mid & .zip Support</span></div>
+        <div class="pill"><span class="pill-dot green"></span> <span data-i18n="pill.formats">.chart, .sng, .mid, .rb3con & .zip Support</span></div>
         <div class="pill"><span class="pill-dot blue"></span> <span data-i18n="pill.privacy">100% Client-Side & Private</span></div>
         <div class="pill"><span class="pill-dot purple"></span> <span data-i18n="pill.engine">Moonscraper Downchart Algorithm</span></div>
       </div>
@@ -65,7 +65,7 @@
         </svg>
       </div>
       <h3 class="dropzone-title" data-i18n="dropzone.title">Drag & Drop Songs Here</h3>
-      <p class="dropzone-subtitle" data-i18n="dropzone.subtitle">Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.zip</code> song packages, or select a folder</p>
+      <p class="dropzone-subtitle" data-i18n="dropzone.subtitle">Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> song packages, or select a folder</p>
       <div class="dropzone-buttons">
         <button id="btnSelectFiles" class="btn-primary">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -74,7 +74,7 @@
             <line x1="12" y1="18" x2="12" y2="12"></line>
             <line x1="9" y1="15" x2="15" y2="15"></line>
           </svg>
-          <span data-i18n="btn.selectFiles">Select Files (.zip, .sng, .chart, .mid)</span>
+          <span data-i18n="btn.selectFiles">Select Files (.zip, .sng, .rb3con, .chart, .mid)</span>
         </button>
         <button id="btnSelectFolder" class="btn-secondary">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -83,7 +83,7 @@
           <span data-i18n="btn.selectFolder">Select Song Folder</span>
         </button>
       </div>
-      <input type="file" id="fileInput" multiple accept=".zip,.sng,.chart,.mid,.midi" style="display: none;">
+      <input type="file" id="fileInput" multiple accept=".zip,.sng,.chart,.mid,.midi,.rb3con,.con,.live,.pirs" style="display: none;">
       <input type="file" id="folderInput" webkitdirectory directory multiple style="display: none;">
     </div>
 

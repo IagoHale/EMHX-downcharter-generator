@@ -8,14 +8,14 @@ export const translations = {
     // Hero
     'hero.tagline': 'Turn <span>Expert-Only Charts</span> into Full EMHX',
     'hero.sub': 'Automatic Moonscraper-accurate downcharting from Expert to Hard, Medium, and Easy. Runs 100% locally in your browser with zero server uploads.',
-    'pill.formats': '.chart, .sng, .mid & .zip Support',
+    'pill.formats': '.chart, .sng, .mid, .rb3con & .zip Support',
     'pill.privacy': '100% Client-Side & Private',
     'pill.engine': 'Moonscraper Downchart Algorithm',
 
     // Dropzone
     'dropzone.title': 'Drag & Drop Songs Here',
-    'dropzone.subtitle': 'Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.zip</code> song packages, or select a folder',
-    'btn.selectFiles': 'Select Files (.zip, .sng, .chart, .mid)',
+    'dropzone.subtitle': 'Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> song packages, or select a folder',
+    'btn.selectFiles': 'Select Files (.zip, .sng, .rb3con, .chart, .mid)',
     'btn.selectFolder': 'Select Song Folder',
 
     // Queue Panel
@@ -75,14 +75,14 @@ export const translations = {
     // Hero
     'hero.tagline': 'Converta <span>Charts Só-Expert</span> em EMHX Completo',
     'hero.sub': 'Downcharting automático idêntico ao Moonscraper de Expert para Hard, Medium e Easy. Executa 100% no seu navegador com zero uploads.',
-    'pill.formats': 'Suporte a .chart, .sng, .mid e .zip',
+    'pill.formats': 'Suporte a .chart, .sng, .mid, .rb3con e .zip',
     'pill.privacy': '100% No Navegador & Privado',
     'pill.engine': 'Algoritmo de Downchart Moonscraper',
 
     // Dropzone
     'dropzone.title': 'Arraste & Solte as Músicas Aqui',
-    'dropzone.subtitle': 'Solte arquivos <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.zip</code> ou selecione uma pasta',
-    'btn.selectFiles': 'Selecionar Arquivos (.zip, .sng, .chart, .mid)',
+    'dropzone.subtitle': 'Solte arquivos <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> ou selecione uma pasta',
+    'btn.selectFiles': 'Selecionar Arquivos (.zip, .sng, .rb3con, .chart, .mid)',
     'btn.selectFolder': 'Selecionar Pasta de Músicas',
 
     // Queue Panel

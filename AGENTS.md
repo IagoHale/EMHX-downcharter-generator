@@ -1,17 +1,18 @@
 # Clone Hero Chart Fix — Agent Instructions
 
 This repository contains a browser-based web application and GUI focused on
-one workflow: take Expert-only Clone Hero charts (`.chart`, `.sng`, `.mid`, `.zip`) and
-automatically generate Hard, Medium, and Easy difficulty tracks.
+one workflow: take Expert-only Clone Hero charts and Rock Band packages (`.chart`, `.sng`, `.mid`, `.rb3con`, `.zip`) and
+automatically generate Hard, Medium, and Easy difficulty tracks and Clone Hero song packages.
 
 ## Scope
 
 - Web entrypoint: `web/js/app.js`
 - Generated web artifact: `web/js/bundle.js`
-- Inputs: `.chart`, `.sng`, `.mid`, or `.zip` song packages
+- Inputs: `.chart`, `.sng`, `.mid`, `.rb3con`, `.con`, or `.zip` song packages
 - Core operations:
 	- In-memory ZIP extraction & repacking (wrapped + flat layouts)
 	- Spec-compliant `.sng` container unpacking, downcharting, and repacking
+	- Spec-compliant Xbox 360 STFS `.rb3con` package unpacking, DTA metadata parsing, MOGG to OGG audio demuxing, and Clone Hero ZIP packaging
 	- MIDI-to-chart conversion when needed (`.mid` / `.midi`), removing residual MIDI
 	- Difficulty generation from Expert to Hard/Medium/Easy
 	- Interactive Canvas Highway Inspector
@@ -27,8 +28,10 @@ web/
 		app.js
 		chart-parser.js
 		downchart-engine.js
+		dta-parser.js
 		i18n.js
 		midi-converter.js
+		rb3con-handler.js
 		sng-handler.js
 		visualizer.js
 		zip-handler.js
@@ -37,6 +40,7 @@ scripts/
 	build-web.mjs
 tests/
 	test_sng_handler.mjs
+	test_rb3con_handler.mjs
 .github/workflows/
 	deploy-pages.yml
 package.json

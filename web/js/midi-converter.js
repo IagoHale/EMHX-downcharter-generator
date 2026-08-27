@@ -158,12 +158,15 @@ export class MidiConverter {
             note,
             velocity
           });
-        } else if (eventType === 0xb || eventType === 0xe) {
-          // Controller / Pitch bend (2 bytes)
+        } else if (eventType === 0xb || eventType === 0xe || eventType === 0xa) {
+          // Controller / Pitch bend / Polyphonic key pressure (2 bytes)
           offset += 2;
         } else if (eventType === 0xc || eventType === 0xd) {
           // Program change / Channel pressure (1 byte)
           offset += 1;
+        } else {
+          // Unknown or unhandled event - advance to prevent infinite loop
+          offset++;
         }
       }
 

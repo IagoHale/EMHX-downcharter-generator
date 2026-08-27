@@ -15,7 +15,8 @@ Runs entirely in your web browser with zero server uploads, zero installations.
 ## ✨ Key Features
 
 - 🔒 **100% Private & Serverless (Client-Side)**: All chart conversions, downcharting algorithms, MIDI parsing, and container repacking run locally inside your browser's JavaScript engine (V8). No song files or audio are ever uploaded to an external server.
-- 📦 **Container & Archive Support (`.sng`, `.zip`, `.chart`, `.mid`)**:
+- 📦 **Container & Archive Support (`.sng`, `.zip`, `.rb3con`, `.chart`, `.mid`)**:
+  - **Rock Band 3 CON Packages (`.rb3con`, `.con`, `.live`)**: In-browser STFS container unpacker, `songs.dta` metadata extraction to `song.ini`, MOGG multi-channel audio demuxing to `song.ogg`, and automated Clone Hero packaging.
   - **SNG Containers**: Full native unpack, edit, and repack support for the official Clone Hero `.sng` (`SNGPKG` v1) container standard.
   - **ZIP Archives**: Handles both wrapped folders (`Artist - Song/notes.chart`) and flat root files.
   - **MIDI Conversion**: Automatically converts `.mid` / `.midi` files into `.chart` and removes residual MIDI files so Clone Hero loads the new 4-difficulty chart seamlessly.
@@ -79,8 +80,10 @@ This project builds upon the foundational algorithms and specifications created 
 │       ├── app.js          # Controller & queue manager
 │       ├── chart-parser.js # .chart format parser & AST
 │       ├── downchart-engine.js # Difficulty generation algorithms
+│       ├── dta-parser.js   # Rock Band songs.dta parser & INI generator
 │       ├── i18n.js         # Translation engine (EN / PT-BR)
 │       ├── midi-converter.js   # Binary MIDI to .chart converter
+│       ├── rb3con-handler.js # Xbox 360 STFS / RB3CON unpacker & audio extractor
 │       ├── sng-handler.js  # SNGPKG binary container parser & repacker
 │       ├── visualizer.js   # Canvas highway visualizer
 │       ├── zip-handler.js  # In-memory ZIP package processor

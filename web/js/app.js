@@ -5,6 +5,8 @@
 
 import { ZipHandler } from './zip-handler.js';
 import { SngHandler } from './sng-handler.js';
+import { Rb3ConHandler } from './rb3con-handler.js';
+import { DtaParser } from './dta-parser.js';
 import { ChartParser } from './chart-parser.js';
 import { ChartVisualizer } from './visualizer.js';
 import { DownchartEngine } from './downchart-engine.js';
@@ -191,8 +193,18 @@ export class AppController {
       const name = file.name;
       const lower = name.toLowerCase();
 
-      // Check supported formats (.zip, .sng, .chart, .mid, .midi)
-      if (lower.endsWith('.zip') || lower.endsWith('.sng') || lower.endsWith('.chart') || lower.endsWith('.mid') || lower.endsWith('.midi')) {
+      // Check supported formats (.zip, .sng, .chart, .mid, .midi, .rb3con, .con, .live, .pirs)
+      if (
+        lower.endsWith('.zip') ||
+        lower.endsWith('.sng') ||
+        lower.endsWith('.chart') ||
+        lower.endsWith('.mid') ||
+        lower.endsWith('.midi') ||
+        lower.endsWith('.rb3con') ||
+        lower.endsWith('.con') ||
+        lower.endsWith('.live') ||
+        lower.endsWith('.pirs')
+      ) {
         const item = {
           id: `song_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
           file,
@@ -343,6 +355,13 @@ export class AppController {
         result = await SngHandler.processSngFile(item.file, options);
       } else if (lowerName.endsWith('.zip')) {
         result = await ZipHandler.processZipFile(item.file, options);
+      } else if (
+        lowerName.endsWith('.rb3con') ||
+        lowerName.endsWith('.con') ||
+        lowerName.endsWith('.live') ||
+        lowerName.endsWith('.pirs')
+      ) {
+        result = await Rb3ConHandler.processRb3ConFile(item.file, options);
       } else {
         result = await ZipHandler.processSingleFile(item.file, options);
       }
@@ -423,12 +442,16 @@ export class AppController {
   downloadItem(item) {
     if (!item.processedData || !item.processedData.outputBlob) return;
     const blob = item.processedData.outputBlob;
-    let fileName = item.name;
+    let fileName = item.processedData.outputName || item.name;
 
-    if (item.name.toLowerCase().endsWith('.zip')) {
-      fileName = item.name.replace(/\.zip$/i, '_fixed.zip');
-    } else if (item.name.toLowerCase().endsWith('.sng')) {
-      fileName = item.name.replace(/\.sng$/i, '_fixed.sng');
+    if (!item.processedData.outputName) {
+      if (item.name.toLowerCase().endsWith('.zip')) {
+        fileName = item.name.replace(/\.zip$/i, '_fixed.zip');
+      } else if (item.name.toLowerCase().endsWith('.sng')) {
+        fileName = item.name.replace(/\.sng$/i, '_fixed.sng');
+      } else if (item.name.toLowerCase().match(/\.(rb3con|con|live|pirs)$/i)) {
+        fileName = item.name.replace(/\.(rb3con|con|live|pirs)$/i, '_CloneHero.zip');
+      }
     }
 
     const url = URL.createObjectURL(blob);
@@ -459,6 +482,8 @@ export class AppController {
         masterZip.file(item.name, item.processedData.chartText);
       } else if (item.name.toLowerCase().endsWith('.sng')) {
         masterZip.file(item.name.replace(/\.sng$/i, '_fixed.sng'), item.processedData.outputBlob);
+      } else if (item.processedData.outputName) {
+        masterZip.file(item.processedData.outputName, item.processedData.outputBlob);
       } else {
         masterZip.file(item.name.replace(/\.zip$/i, '_fixed.zip'), item.processedData.outputBlob);
       }
@@ -547,4 +572,4 @@ document.addEventListener('DOMContentLoaded', () => {
   window.app = new AppController();
 });
 
-export { SngHandler };
+export { SngHandler, Rb3ConHandler, DtaParser };
