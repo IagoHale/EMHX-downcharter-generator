@@ -1971,6 +1971,25 @@ ${downchartedNotes}
           if (subKey === "vocal_parts") {
             meta.diff_vocals_harm = parseInt(subVal, 10) || 1;
           }
+          if (subKey === "pans" && Array.isArray(subVal)) {
+            meta.pans = subVal.map((p) => parseFloat(p) || 0);
+          }
+          if (subKey === "vols" && Array.isArray(subVal)) {
+            meta.vols = subVal.map((v) => parseFloat(v) || 0);
+          }
+          if (subKey === "crowd_channels" && Array.isArray(subVal)) {
+            meta.crowd_channels = subVal.map((c) => parseInt(c, 10));
+          }
+          if (subKey === "tracks") {
+            meta.tracks = {};
+            const trackList = Array.isArray(subVal) ? subVal : prop.slice(1);
+            for (const tItem of trackList) {
+              if (!Array.isArray(tItem) || tItem.length < 2) continue;
+              const trackName = String(tItem[0]).toLowerCase();
+              const chList = Array.isArray(tItem[1]) ? tItem[1].map((c) => parseInt(c, 10)) : [parseInt(tItem[1], 10)];
+              meta.tracks[trackName] = chList;
+            }
+          }
         }
       }
       function extractRankBlock(rankBlock) {
@@ -2058,7 +2077,7 @@ ${downchartedNotes}
   };
 
   // web/js/rb3con-handler.js
-  var Rb3ConHandler = class {
+  var Rb3ConHandler = class _Rb3ConHandler {
     /**
      * Check if ArrayBuffer or Uint8Array begins with CON / LIVE / PIRS magic header.
      * 
@@ -2189,8 +2208,157 @@ ${downchartedNotes}
       return moggData;
     }
     /**
+     * Encode 1 or 2 channels of Float32 audio samples into standard 16-bit PCM Stereo WAV binary.
+     * 
+     * @param {Float32Array} leftChannel 
+     * @param {Float32Array} [rightChannel] 
+     * @param {number} [sampleRate=44100] 
+     * @returns {Uint8Array}
+     */
+    static encodeWav(leftChannel, rightChannel, sampleRate = 44100) {
+      const numSamples = leftChannel.length;
+      const numChannels = rightChannel ? 2 : 1;
+      const bytesPerSample = 2;
+      const blockAlign = numChannels * bytesPerSample;
+      const byteRate = sampleRate * blockAlign;
+      const dataSize = numSamples * blockAlign;
+      const headerSize = 44;
+      const totalSize = headerSize + dataSize;
+      const buffer = new ArrayBuffer(totalSize);
+      const view = new DataView(buffer);
+      view.setUint32(0, 1380533830, false);
+      view.setUint32(4, 36 + dataSize, true);
+      view.setUint32(8, 1463899717, false);
+      view.setUint32(12, 1718449184, false);
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, 16, true);
+      view.setUint32(36, 1684108385, false);
+      view.setUint32(40, dataSize, true);
+      let offset = 44;
+      if (numChannels === 2) {
+        for (let i = 0; i < numSamples; i++) {
+          const l = Math.max(-1, Math.min(1, leftChannel[i]));
+          const r = Math.max(-1, Math.min(1, rightChannel[i]));
+          view.setInt16(offset, l < 0 ? l * 32768 : l * 32767, true);
+          view.setInt16(offset + 2, r < 0 ? r * 32768 : r * 32767, true);
+          offset += 4;
+        }
+      } else {
+        for (let i = 0; i < numSamples; i++) {
+          const s = Math.max(-1, Math.min(1, leftChannel[i]));
+          view.setInt16(offset, s < 0 ? s * 32768 : s * 32767, true);
+          offset += 2;
+        }
+      }
+      return new Uint8Array(buffer);
+    }
+    /**
+     * Decode multi-channel MOGG Vorbis audio and demux into individual stem WAV files.
+     * Uses Web Audio API when available in browser.
+     * 
+     * @param {Uint8Array} oggData 
+     * @param {Object} metadata 
+     * @param {Function} log 
+     * @returns {Promise<Map<string, Uint8Array>>} Map of stem filename -> Uint8Array buffer
+     */
+    static async demuxMoggAudio(oggData, metadata = {}, log = () => {
+    }) {
+      const stems = /* @__PURE__ */ new Map();
+      const isBrowser = typeof window !== "undefined";
+      const AudioCtx = isBrowser && (window.AudioContext || window.webkitAudioContext);
+      if (!AudioCtx) {
+        stems.set("song.ogg", oggData);
+        return stems;
+      }
+      let audioBuffer = null;
+      let ctx = null;
+      try {
+        ctx = new AudioCtx();
+        const rawBuffer = oggData.buffer.slice(oggData.byteOffset, oggData.byteOffset + oggData.byteLength);
+        audioBuffer = await ctx.decodeAudioData(rawBuffer);
+      } catch (err) {
+        log(`⚠ Notice: Web Audio decode fallback (${err.message})`);
+        stems.set("song.ogg", oggData);
+        return stems;
+      } finally {
+        if (ctx && ctx.close) {
+          ctx.close().catch(() => {
+          });
+        }
+      }
+      if (!audioBuffer) {
+        stems.set("song.ogg", oggData);
+        return stems;
+      }
+      const totalChannels = audioBuffer.numberOfChannels;
+      const sampleRate = audioBuffer.sampleRate;
+      const numSamples = audioBuffer.length;
+      log(`Decoded ${totalChannels} channel(s) at ${sampleRate} Hz (${audioBuffer.duration.toFixed(1)}s)`);
+      function mixToStereoWav(channelIndices) {
+        const left = new Float32Array(numSamples);
+        const right = new Float32Array(numSamples);
+        if (channelIndices.length === 1) {
+          const ch = audioBuffer.getChannelData(channelIndices[0]);
+          left.set(ch);
+          right.set(ch);
+        } else if (channelIndices.length >= 2) {
+          for (let c = 0; c < channelIndices.length; c += 2) {
+            const lData = audioBuffer.getChannelData(channelIndices[c]);
+            const rData = c + 1 < channelIndices.length ? audioBuffer.getChannelData(channelIndices[c + 1]) : lData;
+            for (let i = 0; i < numSamples; i++) {
+              left[i] += lData[i];
+              right[i] += rData[i];
+            }
+          }
+        }
+        return _Rb3ConHandler.encodeWav(left, right, sampleRate);
+      }
+      const tracks = metadata.tracks || {};
+      const assignedChannels = /* @__PURE__ */ new Set();
+      const instrumentNames = ["drum", "drums", "bass", "guitar", "keys", "vocals", "crowd"];
+      for (const [rawInst, chList] of Object.entries(tracks)) {
+        const inst = rawInst.toLowerCase();
+        if (!Array.isArray(chList) || chList.length === 0) continue;
+        const validChannels = chList.filter((c) => c >= 0 && c < totalChannels);
+        if (validChannels.length === 0) continue;
+        validChannels.forEach((c) => assignedChannels.add(c));
+        let stemFilename = "song.wav";
+        if (inst.includes("drum")) stemFilename = "drums.wav";
+        else if (inst.includes("bass")) stemFilename = "bass.wav";
+        else if (inst.includes("guitar")) stemFilename = "guitar.wav";
+        else if (inst.includes("keys")) stemFilename = "keys.wav";
+        else if (inst.includes("vocal")) stemFilename = "vocals.wav";
+        else if (inst.includes("crowd")) stemFilename = "crowd.wav";
+        const wavData = mixToStereoWav(validChannels);
+        stems.set(stemFilename, wavData);
+        log(`✓ Exported ${stemFilename} (${(wavData.length / (1024 * 1024)).toFixed(2)} MB)`);
+      }
+      const unassignedChannels = [];
+      for (let ch = 0; ch < totalChannels; ch++) {
+        if (!assignedChannels.has(ch)) {
+          unassignedChannels.push(ch);
+        }
+      }
+      if (unassignedChannels.length > 0) {
+        const songWav = mixToStereoWav(unassignedChannels);
+        stems.set("song.wav", songWav);
+        log(`✓ Exported song.wav backing track (${(songWav.length / (1024 * 1024)).toFixed(2)} MB)`);
+      } else if (!stems.has("song.wav")) {
+        const allChannels = Array.from({ length: totalChannels }, (_, i) => i);
+        const masterWav = mixToStereoWav(allChannels);
+        stems.set("song.wav", masterWav);
+        log(`✓ Exported master song.wav (${(masterWav.length / (1024 * 1024)).toFixed(2)} MB)`);
+      }
+      return stems;
+    }
+    /**
      * Process a single .rb3con / CON file.
-     * Unpacks STFS, parses songs.dta, extracts audio, converts chart/MIDI, and builds a Clone Hero ZIP package.
+     * Unpacks STFS, parses songs.dta, extracts and demuxes audio to stereo WAV stems, converts chart/MIDI, and builds a Clone Hero ZIP package.
      * 
      * @param {File|Blob} file 
      * @param {Object} options { forceReplace: boolean }
@@ -2287,12 +2455,12 @@ ${downchartedNotes}
           stats: { instrumentsFound: ["Single"], totalNotes: {}, chords: {} }
         };
       }
-      let oggBuffer = null;
+      let audioStems = /* @__PURE__ */ new Map();
       if (moggBuffer) {
-        log("Extracting and demuxing MOGG multi-channel audio to song.ogg...");
+        log("Extracting and demuxing MOGG multi-channel audio to Clone Hero stems...");
         try {
-          oggBuffer = this.extractOggFromMogg(moggBuffer);
-          log(`✓ Extracted song.ogg (${(oggBuffer.length / (1024 * 1024)).toFixed(2)} MB)`);
+          const rawOgg = this.extractOggFromMogg(moggBuffer);
+          audioStems = await this.demuxMoggAudio(rawOgg, metadata, log);
         } catch (e) {
           log(`⚠ Error extracting audio: ${e.message}`);
         }
@@ -2310,8 +2478,8 @@ ${downchartedNotes}
       if (chartContent) {
         folder.file("notes.chart", chartContent);
       }
-      if (oggBuffer) {
-        folder.file("song.ogg", oggBuffer);
+      for (const [stemName, stemBuffer] of audioStems.entries()) {
+        folder.file(stemName, stemBuffer);
       }
       if (albumArtBuffer) {
         folder.file("album.png", albumArtBuffer);
@@ -2393,7 +2561,7 @@ ${downchartedNotes}
       "config.desc": "Calculated according to Moonscraper standards: Medium limits to 8th notes and 2-note chords (remaps Orange 4 → Blue 3); Easy limits to quarter notes and 1 note (remaps Blue/Orange ≥3 → Yellow 2).",
       "config.forceReplace": "Overwrite existing lower difficulties (Force Replace)",
       // Footer
-      "footer.credits": 'Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (this project).'
+      "footer.credits": 'Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener">IagoHale/EMHX-downcharter-generator</a> (this project).'
     },
     "pt-br": {
       // Hero
@@ -2450,7 +2618,7 @@ ${downchartedNotes}
       "config.desc": "Calculado de acordo com o padrão do Moonscraper: Médio limita a colcheias e acordes de 2 notas (remapeia Laranja 4 → Azul 3); Fácil limita a semínimas e 1 nota (remapeia Azul/Laranja ≥3 → Amarelo 2).",
       "config.forceReplace": "Sobrescrever dificuldades inferiores existentes (Substituição Forçada)",
       // Footer
-      "footer.credits": 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (repositório original) e <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (este projeto).'
+      "footer.credits": 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (repositório original) e <a href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener">IagoHale/EMHX-downcharter-generator</a> (este projeto).'
     }
   };
   var I18n = class {

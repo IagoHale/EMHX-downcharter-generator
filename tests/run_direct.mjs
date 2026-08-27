@@ -84,6 +84,18 @@ if (fs.existsSync(sampleRb3ConPath)) {
 
   const parsedChart = ChartParser.parse(downchartResult.chartText || chartText);
   console.log(`✓ ChartParser parsed sections: ${Object.keys(parsedChart.sections).join(', ')}`);
+
+  console.log('4. Testing WAV audio stem encoder...');
+  const sampleRate = 44100;
+  const left = new Float32Array(sampleRate);
+  const right = new Float32Array(sampleRate);
+  for (let i = 0; i < sampleRate; i++) {
+    left[i] = Math.sin(2 * Math.PI * 440 * i / sampleRate);
+    right[i] = Math.sin(2 * Math.PI * 880 * i / sampleRate);
+  }
+  const wavBytes = Rb3ConHandler.encodeWav(left, right, sampleRate);
+  if (wavBytes.length !== 44 + sampleRate * 4) throw new Error('WAV length mismatch');
+  console.log(`✓ WAV encoder generated valid 16-bit PCM RIFF audio (${wavBytes.length} bytes)`);
 }
 
 console.log('ALL TESTS PASSED SUCCESSFULLY!');

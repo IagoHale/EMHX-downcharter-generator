@@ -118,4 +118,13 @@ test('Rb3ConHandler parses STFS container from golden hour .rb3con', (t) => {
   const parsedChart = ChartParser.parse(downchartResult.chartText);
   assert.ok(parsedChart.sections);
   assert.ok(parsedChart.syncTrack.length > 0);
+
+  // Verify WAV stem encoder
+  const sampleRate = 44100;
+  const left = new Float32Array(sampleRate);
+  const right = new Float32Array(sampleRate);
+  const wavBytes = Rb3ConHandler.encodeWav(left, right, sampleRate);
+  assert.equal(wavBytes.length, 44 + sampleRate * 4);
+  assert.equal(String.fromCharCode(...wavBytes.subarray(0, 4)), 'RIFF');
+  assert.equal(String.fromCharCode(...wavBytes.subarray(8, 12)), 'WAVE');
 });

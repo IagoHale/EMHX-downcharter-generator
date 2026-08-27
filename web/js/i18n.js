@@ -68,7 +68,7 @@ export const translations = {
     'config.forceReplace': 'Overwrite existing lower difficulties (Force Replace)',
 
     // Footer
-    'footer.credits': 'Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (this project).'
+    'footer.credits': 'Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener">IagoHale/EMHX-downcharter-generator</a> (this project).'
   },
 
   'pt-br': {
@@ -135,7 +135,7 @@ export const translations = {
     'config.forceReplace': 'Sobrescrever dificuldades inferiores existentes (Substituição Forçada)',
 
     // Footer
-    'footer.credits': 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (repositório original) e <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (este projeto).'
+    'footer.credits': 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (repositório original) e <a href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener">IagoHale/EMHX-downcharter-generator</a> (este projeto).'
   }
 };
 

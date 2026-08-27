@@ -297,6 +297,27 @@ export class DtaParser {
         if (subKey === 'vocal_parts') {
           meta.diff_vocals_harm = parseInt(subVal, 10) || 1;
         }
+        if (subKey === 'pans' && Array.isArray(subVal)) {
+          meta.pans = subVal.map(p => parseFloat(p) || 0);
+        }
+        if (subKey === 'vols' && Array.isArray(subVal)) {
+          meta.vols = subVal.map(v => parseFloat(v) || 0);
+        }
+        if (subKey === 'crowd_channels' && Array.isArray(subVal)) {
+          meta.crowd_channels = subVal.map(c => parseInt(c, 10));
+        }
+        if (subKey === 'tracks') {
+          meta.tracks = {};
+          const trackList = Array.isArray(subVal) ? subVal : prop.slice(1);
+          for (const tItem of trackList) {
+            if (!Array.isArray(tItem) || tItem.length < 2) continue;
+            const trackName = String(tItem[0]).toLowerCase();
+            const chList = Array.isArray(tItem[1])
+              ? tItem[1].map(c => parseInt(c, 10))
+              : [parseInt(tItem[1], 10)];
+            meta.tracks[trackName] = chList;
+          }
+        }
       }
     }
 
