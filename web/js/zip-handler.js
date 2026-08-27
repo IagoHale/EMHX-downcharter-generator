@@ -6,7 +6,7 @@
 import { DownchartEngine } from './downchart-engine.js';
 import { MidiConverter } from './midi-converter.js';
 import { ChartParser } from './chart-parser.js';
-import { createAudioPreviewBlob, findPreviewAudioPath } from './audio-preview.js';
+import { createAudioPreviewBlob, findPreviewAudioPaths } from './audio-preview.js';
 
 export class ZipHandler {
   /**
@@ -14,7 +14,7 @@ export class ZipHandler {
    * 
    * @param {File|Blob} zipFile 
    * @param {Object} options { forceReplace: boolean }
-   * @returns {Promise<{ outputBlob: Blob, songInfo: Object, audioBlob: Blob|null }>}
+   * @returns {Promise<{ outputBlob: Blob, songInfo: Object, audioBlob: Blob|null, audioBlobs: Blob[] }>}
    */
   static async processZipFile(zipFile, options = {}) {
     // JSZip is loaded globally or passed
@@ -25,7 +25,7 @@ export class ZipHandler {
 
     const zip = await JSZip.loadAsync(zipFile);
     const files = Object.keys(zip.files);
-    const audioPath = findPreviewAudioPath(files);
+    const audioPaths = findPreviewAudioPaths(files);
 
     // Detect structure (flat or wrapped folder)
     let chartPath = null;
@@ -105,18 +105,21 @@ export class ZipHandler {
       compressionOptions: { level: 6 }
     });
 
-    let audioBlob = null;
-    if (audioPath) {
+    const audioBlobs = (await Promise.all(audioPaths.map(async audioPath => {
       try {
         const audioData = await zip.files[audioPath].async('uint8array');
-        audioBlob = createAudioPreviewBlob(audioData, audioPath);
-      } catch {}
-    }
+        return createAudioPreviewBlob(audioData, audioPath);
+      } catch {
+        return null;
+      }
+    }))).filter(Boolean);
+    const audioBlob = audioBlobs[0] || null;
 
     return {
       outputBlob,
       songInfo: parsedChart,
-      audioBlob
+      audioBlob,
+      audioBlobs
     };
   }
 

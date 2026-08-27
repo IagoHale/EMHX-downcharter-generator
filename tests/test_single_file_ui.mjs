@@ -18,6 +18,8 @@ test('web UI exposes only the single-file import and download flow', async () =>
   assert.doesNotMatch(html, /webkitdirectory|folderInput|btnSelectFolder|btnDownloadAll|\bmultiple\b/i);
   assert.doesNotMatch(app, /folderInput|btnSelectFolder|btnDownloadAll|downloadAllProcessed|processAllQueue/i);
   assert.doesNotMatch(translations, /btn\.downloadAll|btn\.selectFolder/i);
+  assert.doesNotMatch(app, /btn-inspect|btn\.inspect/);
+  assert.doesNotMatch(translations, /btn\.inspect/);
 
   assert.match(html, /<input type="file" id="fileInput"[^>]*>/);
   assert.match(html, /<link rel="icon" type="image\/webp" href="assets\/logo\.webp">/);
@@ -45,6 +47,15 @@ test('web UI exposes only the single-file import and download flow', async () =>
   assert.match(app, /selectedFileOverlay\.hidden = false/);
   assert.doesNotMatch(html, /<details[^>]*config-panel/);
   assert.match(html, /id="btnProcessFile"[\s\S]*id="chkForceReplace"/);
+  assert.match(html, /id="diffTabs"[\s\S]*data-diff="Hard"[\s\S]*data-diff="Medium"[\s\S]*data-diff="Easy"/);
+  assert.doesNotMatch(html.slice(html.indexOf('id="diffTabs"'), html.indexOf('class="instrument-control"')), /data-diff="Expert"/);
+  assert.match(html, /id="expertHighwayCanvas"[\s\S]*id="highwayCanvas"/);
+  assert.match(app, /this\.currentDifficulty = 'Hard'/);
+  assert.match(app, /this\.expertVisualizer\.loadChart\(songInfo, expertSection\)/);
+  assert.match(app, /this\.expertVisualizer\.currentTime = timeSec/);
+  assert.ok(html.indexOf('id="inspectorPanel"') < html.indexOf('id="fileWorkspaceTitle"'));
+  assert.match(html, /id="inspectorPanel"[\s\S]*?<span>2<\/span>/);
+  assert.match(html, /<span>3<\/span>[\s\S]*?id="fileWorkspaceTitle"/);
 });
 
 test('editorial visual system stays flat, compact, and free of glass effects', async () => {
@@ -73,21 +84,26 @@ test('editorial visual system stays flat, compact, and free of glass effects', a
   assert.match(footerStyles, /\.footer-inner\s*\{[\s\S]*?height:\s*28px/);
   assert.match(footerStyles, /justify-content:\s*center/);
   assert.match(css, /body\s*\{[\s\S]*?padding-bottom:\s*28px/);
-  assert.match(visualizer, /const highwayWidth = Math\.max\(240, logicalWidth - 48\)/);
+  assert.match(visualizer, /const highwayWidth = Math\.max\(160, logicalWidth - 36\)/);
   assert.match(visualizer, /ctx\.rotate\(Math\.PI \/ 2\)/);
   assert.match(visualizer, /new ResizeObserver\(\(\) => this\.resize\(\)\)/);
-  assert.match(visualizer, /this\.audio = new Audio\(this\.audioUrl\)/);
+  assert.match(visualizer, /this\.audioTracks = this\.audioUrls\.map/);
+  assert.match(visualizer, /const track = new Audio\(audioUrl\)/);
   assert.match(visualizer, /this\.audio\.addEventListener\('timeupdate'/);
-  assert.match(visualizer, /this\.audio\.load\(\)/);
+  assert.match(visualizer, /this\.audioTracks\.forEach\(track => track\.load\(\)\)/);
   assert.match(visualizer, /this\.currentTime = this\.audio\.currentTime/);
-  assert.match(visualizer, /URL\.revokeObjectURL\(this\.audioUrl\)/);
+  assert.match(visualizer, /this\.audioUrls\.forEach\(audioUrl => URL\.revokeObjectURL\(audioUrl\)\)/);
+  assert.match(visualizer, /Math\.abs\(track\.currentTime - this\.currentTime\) > 0\.08/);
   assert.match(visualizer, /ctx\.rect\(left, 0, laneWidth \* 5, hitLineY\);\s*ctx\.clip\(\)/);
   const drawGem = visualizer.slice(
     visualizer.indexOf('_drawGem(ctx'),
     visualizer.indexOf('_drawHitEffects(ctx'),
   );
   assert.doesNotMatch(drawGem, /#11141c|#ffffff|Inner dark circle|Center jewel highlight/);
-  assert.match(app, /this\.visualizer\.loadAudio\(item\.processedData\.audioBlob\)/);
+  assert.match(app, /this\.visualizer\.loadAudio\(item\.processedData\.audioBlobs \|\| item\.processedData\.audioBlob\)/);
+  assert.doesNotMatch(app, /this\.expertVisualizer\.loadAudio/);
+  assert.match(css, /\.highway-comparison\s*\{[\s\S]*?display:\s*grid/);
+  assert.match(css, /\.canvas-wrapper\s*\{[\s\S]*?height:\s*220px/);
   assert.doesNotMatch(visualizer, /highwayWidth = Math\.min\(width \* 0\.85, 460\)/);
 
   const queueStyles = css.slice(css.indexOf('.queue-list {'), css.indexOf('.queue-item {'));
@@ -138,4 +154,76 @@ test('highway hit effects animate only while notes are being played', async () =
   visualizer._drawHitEffects(context, section, 0, 80, 300);
   assert.equal(arcs.length, 0);
   assert.equal(fills.length, 0);
+});
+
+test('visualizer starts, seeks, pauses, and clears every package audio stem together', async () => {
+  globalThis.localStorage = globalThis.localStorage || {
+    getItem() { return null; },
+    setItem() {},
+  };
+  const { ChartVisualizer } = await import('../web/js/visualizer.js');
+  const originalAudio = globalThis.Audio;
+  const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
+  const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
+  const createdTracks = [];
+
+  class FakeAudio {
+    constructor(src) {
+      this.src = src;
+      this.currentTime = 0;
+      this.duration = 10;
+      this.paused = true;
+      this.listeners = new Map();
+      createdTracks.push(this);
+    }
+
+    addEventListener(name, callback) { this.listeners.set(name, callback); }
+    load() { this.loaded = true; }
+    play() { this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+    removeAttribute(name) { if (name === 'src') this.src = ''; }
+  }
+
+  globalThis.Audio = FakeAudio;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+
+  try {
+    const visualizer = Object.create(ChartVisualizer.prototype);
+    Object.assign(visualizer, {
+      audio: null,
+      audioUrl: null,
+      audioTracks: [],
+      audioUrls: [],
+      currentTime: 0,
+      isPlaying: false,
+      playbackSpeed: 1,
+      lastFrameTime: 0,
+      animationFrameId: null,
+      parsedChart: { stats: { totalDurationSeconds: 10 } },
+      draw() {},
+    });
+
+    visualizer.loadAudio([new Blob(['song']), new Blob(['vocals']), new Blob(['drums'])]);
+    assert.equal(createdTracks.length, 3);
+    assert.ok(createdTracks.every(track => track.loaded));
+
+    visualizer.seek(4);
+    assert.deepEqual(createdTracks.map(track => track.currentTime), [4, 4, 4]);
+
+    visualizer.play();
+    assert.ok(createdTracks.every(track => !track.paused));
+
+    visualizer.pause();
+    assert.ok(createdTracks.every(track => track.paused));
+
+    visualizer.clearAudio();
+    assert.equal(visualizer.audioTracks.length, 0);
+    assert.equal(visualizer.audioUrls.length, 0);
+    assert.ok(createdTracks.every(track => track.src === ''));
+  } finally {
+    globalThis.Audio = originalAudio;
+    globalThis.requestAnimationFrame = originalRequestAnimationFrame;
+    globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
+  }
 });

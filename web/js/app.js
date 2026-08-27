@@ -15,7 +15,8 @@ export class AppController {
     this.queue = [];
     this.activeItem = null;
     this.visualizer = null;
-    this.currentDifficulty = 'Expert';
+    this.expertVisualizer = null;
+    this.currentDifficulty = 'Hard';
     this.currentInstrument = 'Single';
 
     this.initElements();
@@ -41,6 +42,8 @@ export class AppController {
     this.conversionProgress = document.getElementById('conversionProgress');
 
     this.highwayCanvas = document.getElementById('highwayCanvas');
+    this.expertHighwayCanvas = document.getElementById('expertHighwayCanvas');
+    this.selectedDifficultyLabel = document.getElementById('selectedDifficultyLabel');
     this.inspectorPanel = document.getElementById('inspectorPanel');
     this.inspectingTitle = document.getElementById('inspectingTitle');
     this.diffTabs = document.getElementById('diffTabs');
@@ -76,7 +79,9 @@ export class AppController {
         this.updateInstrumentSelectOptions();
       }
       this.updatePlaybackAvailability();
+      this.updateComparisonLabels();
       this.visualizer.draw();
+      this.expertVisualizer.draw();
     };
 
     document.querySelectorAll('.lang-btn').forEach(btn => {
@@ -88,11 +93,17 @@ export class AppController {
 
   initVisualizer() {
     this.visualizer = new ChartVisualizer(this.highwayCanvas);
+    this.expertVisualizer = new ChartVisualizer(this.expertHighwayCanvas);
     this.visualizer.onTimeUpdate = (timeSec) => {
+      this.syncExpertVisualizer(timeSec);
       this.updatePlaybackDisplay(timeSec);
     };
     this.visualizer.onDurationChange = () => this.updatePlaybackDisplay();
-    this.visualizer.onPlaybackStateChange = () => this.updatePlayPauseIcon();
+    this.visualizer.onPlaybackStateChange = () => {
+      this.syncExpertVisualizer();
+      this.updatePlayPauseIcon();
+    };
+    this.updateComparisonLabels();
   }
 
   bindEvents() {
@@ -193,6 +204,7 @@ export class AppController {
       const maxDur = this.visualizer.getDuration();
       const targetSec = (parseFloat(e.target.value) / 100) * maxDur;
       this.visualizer.seek(targetSec);
+      this.syncExpertVisualizer(targetSec);
       this.updatePlaybackDisplay(targetSec);
     });
   }
@@ -211,6 +223,18 @@ export class AppController {
     const maxDur = this.visualizer.getDuration();
     this.timelineSlider.value = maxDur > 0 ? (timeSec / maxDur) * 100 : 0;
     this.timeDisplay.textContent = `${this.formatTime(timeSec)} / ${this.formatTime(maxDur)}`;
+  }
+
+  syncExpertVisualizer(timeSec = this.visualizer.currentTime) {
+    if (!this.expertVisualizer) return;
+    this.expertVisualizer.currentTime = timeSec;
+    this.expertVisualizer.isPlaying = this.visualizer.isPlaying;
+    this.expertVisualizer.draw();
+  }
+
+  updateComparisonLabels() {
+    if (!this.selectedDifficultyLabel) return;
+    this.selectedDifficultyLabel.textContent = I18n.t(`diff.${this.currentDifficulty.toLowerCase()}`);
   }
 
   updatePlaybackAvailability() {
@@ -317,13 +341,6 @@ export class AppController {
           </div>
           <div class="queue-actions">
             ${item.status === 'done' ? `
-              <button class="btn-secondary btn-inspect" data-id="${item.id}">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                  <circle cx="12" cy="12" r="3"></circle>
-                </svg>
-                <span>${I18n.t('btn.inspect')}</span>
-              </button>
               <button class="btn-primary btn-download" data-id="${item.id}">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -347,15 +364,6 @@ export class AppController {
         if (item && item.processedData) {
           this.inspectItem(item);
         }
-      });
-    });
-
-    this.queueList.querySelectorAll('.btn-inspect').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = btn.dataset.id;
-        const item = this.queue.find(i => i.id === id);
-        if (item) this.inspectItem(item);
       });
     });
 
@@ -448,10 +456,15 @@ export class AppController {
     const instruments = songInfo.stats.instrumentsFound || ['Single'];
     this.updateInstrumentSelectOptions(instruments);
 
-    // Load chart into visualizer
+    // Expert remains fixed above while the selected generated difficulty is
+    // shown below. The lower visualizer owns audio and the shared clock.
+    const expertSection = `Expert${this.currentInstrument}`;
     const targetSection = `${this.currentDifficulty}${this.currentInstrument}`;
+    this.expertVisualizer.loadChart(songInfo, expertSection);
     this.visualizer.loadChart(songInfo, targetSection);
-    this.visualizer.loadAudio(item.processedData.audioBlob);
+    this.visualizer.loadAudio(item.processedData.audioBlobs || item.processedData.audioBlob);
+    this.syncExpertVisualizer(0);
+    this.updateComparisonLabels();
     this.updatePlaybackAvailability();
     this.updatePlaybackDisplay(0);
 
@@ -461,8 +474,12 @@ export class AppController {
 
   updateVisualizerSection() {
     if (!this.visualizer || !this.visualizer.parsedChart) return;
+    const expertSection = `Expert${this.currentInstrument}`;
     const targetSection = `${this.currentDifficulty}${this.currentInstrument}`;
+    this.expertVisualizer.setSection(expertSection);
     this.visualizer.setSection(targetSection);
+    this.syncExpertVisualizer();
+    this.updateComparisonLabels();
     this.updateStatsDisplay(this.visualizer.parsedChart, targetSection);
   }
 
@@ -519,6 +536,11 @@ export class AppController {
     this.visualizer.parsedChart = null;
     this.visualizer.currentSectionKey = null;
     this.visualizer.currentTime = 0;
+    this.expertVisualizer.pause();
+    this.expertVisualizer.clearAudio();
+    this.expertVisualizer.parsedChart = null;
+    this.expertVisualizer.currentSectionKey = null;
+    this.expertVisualizer.currentTime = 0;
     this.inspectingTitle.textContent = '';
     this.timelineSlider.value = 0;
     this.timeDisplay.textContent = '0:00 / 0:00';
@@ -527,9 +549,11 @@ export class AppController {
     this.statBpm.textContent = '—';
     this.statRes.textContent = '—';
     this.updateInstrumentSelectOptions(['Single']);
+    this.updateComparisonLabels();
     this.updatePlaybackAvailability();
     this.setInspectorEnabled(false);
     this.visualizer.draw();
+    this.expertVisualizer.draw();
   }
 
   setInspectorEnabled(enabled) {
@@ -541,7 +565,10 @@ export class AppController {
     this.btnPlayPause.disabled = !enabled;
     this.timelineSlider.disabled = !enabled;
     if (enabled) {
-      requestAnimationFrame(() => this.visualizer.resize());
+      requestAnimationFrame(() => {
+        this.visualizer.resize();
+        this.expertVisualizer.resize();
+      });
     }
   }
 

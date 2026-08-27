@@ -7,7 +7,7 @@
 import { DownchartEngine } from './downchart-engine.js';
 import { MidiConverter } from './midi-converter.js';
 import { ChartParser } from './chart-parser.js';
-import { createAudioPreviewBlob, findPreviewAudioPath } from './audio-preview.js';
+import { createAudioPreviewBlob, findPreviewAudioPaths } from './audio-preview.js';
 
 export class SngHandler {
   /**
@@ -636,10 +636,11 @@ export class SngHandler {
   static async processSngFile(sngFile, options = {}) {
     const arrayBuffer = await sngFile.arrayBuffer();
     const parsedSng = this.parse(arrayBuffer);
-    const audioPath = findPreviewAudioPath(Array.from(parsedSng.files.keys()));
-    const audioBlob = audioPath
-      ? createAudioPreviewBlob(parsedSng.files.get(audioPath), audioPath)
-      : null;
+    const audioPaths = findPreviewAudioPaths(Array.from(parsedSng.files.keys()));
+    const audioBlobs = audioPaths
+      .map(audioPath => createAudioPreviewBlob(parsedSng.files.get(audioPath), audioPath))
+      .filter(Boolean);
+    const audioBlob = audioBlobs[0] || null;
 
     // Locate notes.chart or notes.mid
     let chartKey = null;
@@ -705,7 +706,8 @@ export class SngHandler {
     return {
       outputBlob,
       songInfo: parsedChart,
-      audioBlob
+      audioBlob,
+      audioBlobs
     };
   }
 }

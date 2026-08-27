@@ -968,17 +968,25 @@ ${downchartedNotes}
   var AUDIO_MIME_TYPES = {
     ".mp3": "audio/mpeg",
     ".ogg": "audio/ogg",
-    ".opus": "audio/ogg; codecs=opus",
+    ".opus": "audio/ogg",
     ".wav": "audio/wav"
   };
   function getExtension(path) {
     const match = String(path).toLowerCase().match(/\.[a-z0-9]+$/);
     return match ? match[0] : "";
   }
-  function findPreviewAudioPath(paths) {
+  function findPreviewAudioPaths(paths) {
     const extensionPriority = [".ogg", ".opus", ".mp3", ".wav"];
     const namePriority = ["song", "music", "audio", "backing"];
-    return paths.filter((path) => AUDIO_MIME_TYPES[getExtension(path)]).sort((left, right) => {
+    const seenSources = /* @__PURE__ */ new Set();
+    return paths.filter((path) => {
+      const normalized = String(path).toLowerCase();
+      const basename = normalized.split("/").pop();
+      const extension = getExtension(basename);
+      const stem = basename.slice(0, -extension.length);
+      const isPreviewClip = stem === "preview" || stem.startsWith("preview_") || stem.endsWith("_preview");
+      return AUDIO_MIME_TYPES[extension] && !isPreviewClip;
+    }).sort((left, right) => {
       const score = (path) => {
         const basename = String(path).toLowerCase().split("/").pop();
         const extension = getExtension(basename);
@@ -988,7 +996,14 @@ ${downchartedNotes}
         return (nameIndex === -1 ? namePriority.length : nameIndex) * 10 + extensionIndex;
       };
       return score(left) - score(right);
-    })[0] || null;
+    }).filter((path) => {
+      const normalized = String(path).toLowerCase();
+      const extension = getExtension(normalized);
+      const sourceKey = normalized.slice(0, -extension.length);
+      if (seenSources.has(sourceKey)) return false;
+      seenSources.add(sourceKey);
+      return true;
+    });
   }
   function createAudioPreviewBlob(data, path) {
     if (!data || !path) return null;
@@ -1003,7 +1018,7 @@ ${downchartedNotes}
      * 
      * @param {File|Blob} zipFile 
      * @param {Object} options { forceReplace: boolean }
-     * @returns {Promise<{ outputBlob: Blob, songInfo: Object, audioBlob: Blob|null }>}
+     * @returns {Promise<{ outputBlob: Blob, songInfo: Object, audioBlob: Blob|null, audioBlobs: Blob[] }>}
      */
     static async processZipFile(zipFile, options = {}) {
       const JSZip = window.JSZip;
@@ -1012,7 +1027,7 @@ ${downchartedNotes}
       }
       const zip = await JSZip.loadAsync(zipFile);
       const files = Object.keys(zip.files);
-      const audioPath = findPreviewAudioPath(files);
+      const audioPaths = findPreviewAudioPaths(files);
       let chartPath = null;
       let midiPath = null;
       let iniPath = null;
@@ -1071,18 +1086,20 @@ ${downchartedNotes}
         compression: "DEFLATE",
         compressionOptions: { level: 6 }
       });
-      let audioBlob = null;
-      if (audioPath) {
+      const audioBlobs = (await Promise.all(audioPaths.map(async (audioPath) => {
         try {
           const audioData = await zip.files[audioPath].async("uint8array");
-          audioBlob = createAudioPreviewBlob(audioData, audioPath);
+          return createAudioPreviewBlob(audioData, audioPath);
         } catch {
+          return null;
         }
-      }
+      }))).filter(Boolean);
+      const audioBlob = audioBlobs[0] || null;
       return {
         outputBlob,
         songInfo: parsedChart,
-        audioBlob
+        audioBlob,
+        audioBlobs
       };
     }
     /**
@@ -1636,8 +1653,9 @@ ${downchartedNotes}
     static async processSngFile(sngFile, options = {}) {
       const arrayBuffer = await sngFile.arrayBuffer();
       const parsedSng = this.parse(arrayBuffer);
-      const audioPath = findPreviewAudioPath(Array.from(parsedSng.files.keys()));
-      const audioBlob = audioPath ? createAudioPreviewBlob(parsedSng.files.get(audioPath), audioPath) : null;
+      const audioPaths = findPreviewAudioPaths(Array.from(parsedSng.files.keys()));
+      const audioBlobs = audioPaths.map((audioPath) => createAudioPreviewBlob(parsedSng.files.get(audioPath), audioPath)).filter(Boolean);
+      const audioBlob = audioBlobs[0] || null;
       let chartKey = null;
       let midiKey = null;
       const midiKeys = [];
@@ -1685,7 +1703,8 @@ ${downchartedNotes}
       return {
         outputBlob,
         songInfo: parsedChart,
-        audioBlob
+        audioBlob,
+        audioBlobs
       };
     }
   };
@@ -2309,7 +2328,7 @@ ${downchartedNotes}
      * 
      * @param {File|Blob} file 
      * @param {Object} options { forceReplace: boolean }
-     * @returns {Promise<{ outputName: string, outputBlob: Blob, songInfo: Object, audioBlob: Blob|null }>}
+     * @returns {Promise<{ outputName: string, outputBlob: Blob, songInfo: Object, audioBlob: Blob|null, audioBlobs: Blob[] }>}
      */
     static async processRb3ConFile(file, options = {}) {
       const arrayBuffer = await file.arrayBuffer();
@@ -2415,7 +2434,8 @@ ${downchartedNotes}
         outputName,
         outputBlob,
         songInfo: parsedChart,
-        audioBlob
+        audioBlob,
+        audioBlobs: audioBlob ? [audioBlob] : []
       };
     }
   };
@@ -2449,7 +2469,6 @@ ${downchartedNotes}
       "btn.generateFile": "Generate file",
       "btn.changeFile": "Choose another file",
       "btn.clearFile": "Remove file",
-      "btn.inspect": "Review",
       "btn.download": "Download",
       "tooltip.clearFile": "Remove file",
       "status.pending": "Pending",
@@ -2458,8 +2477,13 @@ ${downchartedNotes}
       "status.done": "Ready to download",
       "status.error": "Error: {msg}",
       "inspector.title": "Review the result",
-      "inspector.help": "After processing, compare the generated difficulties on the highway.",
+      "inspector.help": "Compare the original Expert chart with Hard, Medium, or Easy on synchronized highways.",
       "inspector.instrument": "Instrument",
+      "inspector.original": "Original",
+      "inspector.generated": "Generated",
+      "inspector.compareDifficulty": "Difficulty to compare with Expert",
+      "inspector.expertHighway": "Expert source highway",
+      "inspector.generatedHighway": "Generated difficulty highway",
       "inspector.emptyHighway": "Your processed chart will appear here",
       "inspector.playWithAudio": "Play or pause synchronized audio",
       "inspector.playChartOnly": "Play or pause chart preview (no audio in this file)",
@@ -2506,7 +2530,6 @@ ${downchartedNotes}
       "btn.generateFile": "Gerar arquivo",
       "btn.changeFile": "Escolher outro arquivo",
       "btn.clearFile": "Remover arquivo",
-      "btn.inspect": "Revisar",
       "btn.download": "Baixar",
       "tooltip.clearFile": "Remover arquivo",
       "status.pending": "Pendente",
@@ -2515,8 +2538,13 @@ ${downchartedNotes}
       "status.done": "Pronto para baixar",
       "status.error": "Erro: {msg}",
       "inspector.title": "Revise o resultado",
-      "inspector.help": "Depois do processamento, compare as dificuldades geradas na highway.",
+      "inspector.help": "Compare o Expert original com Hard, Medium ou Easy em highways sincronizadas.",
       "inspector.instrument": "Instrumento",
+      "inspector.original": "Original",
+      "inspector.generated": "Gerada",
+      "inspector.compareDifficulty": "Dificuldade para comparar com Expert",
+      "inspector.expertHighway": "Highway Expert original",
+      "inspector.generatedHighway": "Highway da dificuldade gerada",
       "inspector.emptyHighway": "Seu chart processado aparecerá aqui",
       "inspector.playWithAudio": "Reproduzir ou pausar o áudio sincronizado",
       "inspector.playChartOnly": "Reproduzir ou pausar o chart (este arquivo não contém áudio)",
@@ -2598,6 +2626,8 @@ ${downchartedNotes}
       this.animationFrameId = null;
       this.audio = null;
       this.audioUrl = null;
+      this.audioTracks = [];
+      this.audioUrls = [];
       this.fretColors = {
         0: { base: "#00e676", glow: "rgba(0, 230, 118, 0.4)" },
         1: { base: "#ff1744", glow: "rgba(255, 23, 68, 0.4)" },
@@ -2642,12 +2672,18 @@ ${downchartedNotes}
       }
       this.draw();
     }
-    loadAudio(audioBlob) {
+    loadAudio(audioSource) {
       this.clearAudio();
-      if (!audioBlob) return;
-      this.audioUrl = URL.createObjectURL(audioBlob);
-      this.audio = new Audio(this.audioUrl);
-      this.audio.preload = "metadata";
+      const audioBlobs = (Array.isArray(audioSource) ? audioSource : [audioSource]).filter(Boolean);
+      if (audioBlobs.length === 0) return;
+      this.audioUrls = audioBlobs.map((audioBlob) => URL.createObjectURL(audioBlob));
+      this.audioTracks = this.audioUrls.map((audioUrl) => {
+        const track = new Audio(audioUrl);
+        track.preload = "metadata";
+        return track;
+      });
+      this.audio = this.audioTracks[0];
+      this.audioUrl = this.audioUrls[0];
       this.audio.addEventListener("loadedmetadata", () => {
         this.seek(this.currentTime);
         if (this.onDurationChange) this.onDurationChange(this.getDuration());
@@ -2661,6 +2697,7 @@ ${downchartedNotes}
       this.audio.addEventListener("ended", () => {
         this.isPlaying = false;
         this.currentTime = this.getDuration();
+        this.audioTracks.forEach((track) => track.pause());
         if (this.animationFrameId) {
           cancelAnimationFrame(this.animationFrameId);
           this.animationFrameId = null;
@@ -2669,21 +2706,21 @@ ${downchartedNotes}
         if (this.onTimeUpdate) this.onTimeUpdate(this.currentTime);
         if (this.onPlaybackStateChange) this.onPlaybackStateChange(false);
       });
-      this.audio.load();
+      this.audioTracks.forEach((track) => track.load());
     }
     clearAudio() {
-      if (this.audio) {
-        this.audio.pause();
-        this.audio.removeAttribute("src");
-        this.audio = null;
-      }
-      if (this.audioUrl) {
-        URL.revokeObjectURL(this.audioUrl);
-        this.audioUrl = null;
-      }
+      this.audioTracks.forEach((track) => {
+        track.pause();
+        track.removeAttribute("src");
+      });
+      this.audioUrls.forEach((audioUrl) => URL.revokeObjectURL(audioUrl));
+      this.audioTracks = [];
+      this.audioUrls = [];
+      this.audio = null;
+      this.audioUrl = null;
     }
     hasAudio() {
-      return Boolean(this.audio);
+      return this.audioTracks.length > 0;
     }
     getDuration() {
       const audioDuration = this.audio?.duration;
@@ -2698,12 +2735,12 @@ ${downchartedNotes}
     }
     seek(seconds) {
       this.currentTime = Math.min(this.getDuration(), Math.max(0, seconds));
-      if (this.audio) {
+      this.audioTracks.forEach((track) => {
         try {
-          this.audio.currentTime = this.currentTime;
+          track.currentTime = this.currentTime;
         } catch {
         }
-      }
+      });
       this.draw();
     }
     play() {
@@ -2712,13 +2749,18 @@ ${downchartedNotes}
       this.isPlaying = true;
       this.lastFrameTime = performance.now();
       if (this.audio) {
-        this.audio.currentTime = this.currentTime;
-        const playPromise = this.audio.play();
-        if (playPromise) {
-          playPromise.catch(() => {
-            this.pause();
-          });
-        }
+        this.audioTracks.forEach((track) => {
+          try {
+            track.currentTime = this.currentTime;
+          } catch {
+          }
+          const playPromise = track.play();
+          if (playPromise) {
+            playPromise.catch(() => {
+              if (track === this.audio) this.pause();
+            });
+          }
+        });
       }
       if (this.onPlaybackStateChange) this.onPlaybackStateChange(true);
       this._loop();
@@ -2729,7 +2771,7 @@ ${downchartedNotes}
         if (Number.isFinite(this.audio.currentTime)) {
           this.currentTime = this.audio.currentTime;
         }
-        this.audio.pause();
+        this.audioTracks.forEach((track) => track.pause());
       }
       if (this.animationFrameId) {
         cancelAnimationFrame(this.animationFrameId);
@@ -2748,6 +2790,14 @@ ${downchartedNotes}
       this.lastFrameTime = now;
       if (this.audio) {
         this.currentTime = this.audio.currentTime;
+        this.audioTracks.forEach((track) => {
+          if (track !== this.audio && !track.paused && Number.isFinite(track.currentTime) && Math.abs(track.currentTime - this.currentTime) > 0.08) {
+            try {
+              track.currentTime = this.currentTime;
+            } catch {
+            }
+          }
+        });
       } else {
         this.currentTime += dt * this.playbackSpeed;
         if (this.currentTime > this.getDuration() + 2) {
@@ -2780,7 +2830,7 @@ ${downchartedNotes}
       const logicalWidth = height;
       const logicalHeight = width;
       const hitLineY = logicalHeight - 90;
-      const highwayWidth = Math.max(240, logicalWidth - 48);
+      const highwayWidth = Math.max(160, logicalWidth - 36);
       const highwayLeft = (logicalWidth - highwayWidth) / 2;
       const laneWidth = highwayWidth / 5;
       ctx.save();
@@ -3021,7 +3071,8 @@ ${downchartedNotes}
       this.queue = [];
       this.activeItem = null;
       this.visualizer = null;
-      this.currentDifficulty = "Expert";
+      this.expertVisualizer = null;
+      this.currentDifficulty = "Hard";
       this.currentInstrument = "Single";
       this.initElements();
       this.initI18n();
@@ -3043,6 +3094,8 @@ ${downchartedNotes}
       this.btnClearQueue = document.getElementById("btnClearQueue");
       this.conversionProgress = document.getElementById("conversionProgress");
       this.highwayCanvas = document.getElementById("highwayCanvas");
+      this.expertHighwayCanvas = document.getElementById("expertHighwayCanvas");
+      this.selectedDifficultyLabel = document.getElementById("selectedDifficultyLabel");
       this.inspectorPanel = document.getElementById("inspectorPanel");
       this.inspectingTitle = document.getElementById("inspectingTitle");
       this.diffTabs = document.getElementById("diffTabs");
@@ -3073,7 +3126,9 @@ ${downchartedNotes}
           this.updateInstrumentSelectOptions();
         }
         this.updatePlaybackAvailability();
+        this.updateComparisonLabels();
         this.visualizer.draw();
+        this.expertVisualizer.draw();
       };
       document.querySelectorAll(".lang-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -3083,11 +3138,17 @@ ${downchartedNotes}
     }
     initVisualizer() {
       this.visualizer = new ChartVisualizer(this.highwayCanvas);
+      this.expertVisualizer = new ChartVisualizer(this.expertHighwayCanvas);
       this.visualizer.onTimeUpdate = (timeSec) => {
+        this.syncExpertVisualizer(timeSec);
         this.updatePlaybackDisplay(timeSec);
       };
       this.visualizer.onDurationChange = () => this.updatePlaybackDisplay();
-      this.visualizer.onPlaybackStateChange = () => this.updatePlayPauseIcon();
+      this.visualizer.onPlaybackStateChange = () => {
+        this.syncExpertVisualizer();
+        this.updatePlayPauseIcon();
+      };
+      this.updateComparisonLabels();
     }
     bindEvents() {
       this.btnEmhxHelp.addEventListener("click", () => {
@@ -3162,6 +3223,7 @@ ${downchartedNotes}
         const maxDur = this.visualizer.getDuration();
         const targetSec = parseFloat(e.target.value) / 100 * maxDur;
         this.visualizer.seek(targetSec);
+        this.syncExpertVisualizer(targetSec);
         this.updatePlaybackDisplay(targetSec);
       });
     }
@@ -3178,6 +3240,16 @@ ${downchartedNotes}
       const maxDur = this.visualizer.getDuration();
       this.timelineSlider.value = maxDur > 0 ? timeSec / maxDur * 100 : 0;
       this.timeDisplay.textContent = `${this.formatTime(timeSec)} / ${this.formatTime(maxDur)}`;
+    }
+    syncExpertVisualizer(timeSec = this.visualizer.currentTime) {
+      if (!this.expertVisualizer) return;
+      this.expertVisualizer.currentTime = timeSec;
+      this.expertVisualizer.isPlaying = this.visualizer.isPlaying;
+      this.expertVisualizer.draw();
+    }
+    updateComparisonLabels() {
+      if (!this.selectedDifficultyLabel) return;
+      this.selectedDifficultyLabel.textContent = I18n.t(`diff.${this.currentDifficulty.toLowerCase()}`);
     }
     updatePlaybackAvailability() {
       const label = I18n.t(this.visualizer.hasAudio() ? "inspector.playWithAudio" : "inspector.playChartOnly");
@@ -3257,13 +3329,6 @@ ${downchartedNotes}
           </div>
           <div class="queue-actions">
             ${item.status === "done" ? `
-              <button class="btn-secondary btn-inspect" data-id="${item.id}">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                  <circle cx="12" cy="12" r="3"></circle>
-                </svg>
-                <span>${I18n.t("btn.inspect")}</span>
-              </button>
               <button class="btn-primary btn-download" data-id="${item.id}">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -3285,14 +3350,6 @@ ${downchartedNotes}
           if (item && item.processedData) {
             this.inspectItem(item);
           }
-        });
-      });
-      this.queueList.querySelectorAll(".btn-inspect").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const id = btn.dataset.id;
-          const item = this.queue.find((i) => i.id === id);
-          if (item) this.inspectItem(item);
         });
       });
       this.queueList.querySelectorAll(".btn-download").forEach((btn) => {
@@ -3364,9 +3421,13 @@ ${downchartedNotes}
       this.inspectingTitle.textContent = `${artist} - ${songName}`;
       const instruments = songInfo.stats.instrumentsFound || ["Single"];
       this.updateInstrumentSelectOptions(instruments);
+      const expertSection = `Expert${this.currentInstrument}`;
       const targetSection = `${this.currentDifficulty}${this.currentInstrument}`;
+      this.expertVisualizer.loadChart(songInfo, expertSection);
       this.visualizer.loadChart(songInfo, targetSection);
-      this.visualizer.loadAudio(item.processedData.audioBlob);
+      this.visualizer.loadAudio(item.processedData.audioBlobs || item.processedData.audioBlob);
+      this.syncExpertVisualizer(0);
+      this.updateComparisonLabels();
       this.updatePlaybackAvailability();
       this.updatePlaybackDisplay(0);
       this.updateStatsDisplay(songInfo, targetSection);
@@ -3374,8 +3435,12 @@ ${downchartedNotes}
     }
     updateVisualizerSection() {
       if (!this.visualizer || !this.visualizer.parsedChart) return;
+      const expertSection = `Expert${this.currentInstrument}`;
       const targetSection = `${this.currentDifficulty}${this.currentInstrument}`;
+      this.expertVisualizer.setSection(expertSection);
       this.visualizer.setSection(targetSection);
+      this.syncExpertVisualizer();
+      this.updateComparisonLabels();
       this.updateStatsDisplay(this.visualizer.parsedChart, targetSection);
     }
     updateStatsDisplay(songInfo, sectionKey) {
@@ -3425,6 +3490,11 @@ ${downchartedNotes}
       this.visualizer.parsedChart = null;
       this.visualizer.currentSectionKey = null;
       this.visualizer.currentTime = 0;
+      this.expertVisualizer.pause();
+      this.expertVisualizer.clearAudio();
+      this.expertVisualizer.parsedChart = null;
+      this.expertVisualizer.currentSectionKey = null;
+      this.expertVisualizer.currentTime = 0;
       this.inspectingTitle.textContent = "";
       this.timelineSlider.value = 0;
       this.timeDisplay.textContent = "0:00 / 0:00";
@@ -3433,9 +3503,11 @@ ${downchartedNotes}
       this.statBpm.textContent = "—";
       this.statRes.textContent = "—";
       this.updateInstrumentSelectOptions(["Single"]);
+      this.updateComparisonLabels();
       this.updatePlaybackAvailability();
       this.setInspectorEnabled(false);
       this.visualizer.draw();
+      this.expertVisualizer.draw();
     }
     setInspectorEnabled(enabled) {
       this.inspectorPanel.classList.toggle("is-empty", !enabled);
@@ -3446,7 +3518,10 @@ ${downchartedNotes}
       this.btnPlayPause.disabled = !enabled;
       this.timelineSlider.disabled = !enabled;
       if (enabled) {
-        requestAnimationFrame(() => this.visualizer.resize());
+        requestAnimationFrame(() => {
+          this.visualizer.resize();
+          this.expertVisualizer.resize();
+        });
       }
     }
     formatTime(sec) {

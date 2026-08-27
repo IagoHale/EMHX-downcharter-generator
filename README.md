@@ -22,8 +22,8 @@ Runs entirely in your web browser with zero server uploads, zero installations.
   - **MIDI Conversion**: Automatically converts `.mid` / `.midi` files into `.chart` and removes residual MIDI files so Clone Hero loads the new 4-difficulty chart seamlessly.
   - **Single Files**: Direct drag & drop for standalone `.chart` or `.mid` files.
 - 🎸 **Interactive Canvas Highway Inspector**:
-  - Full animated HTML5 fretboard to preview charts in real time.
-  - Plays package audio in sync with the highway when a supported mix is embedded in `.zip`, `.sng`, or `.rb3con` inputs.
+  - Two synchronized HTML5 highways compare the original Expert chart with a selectable Hard, Medium, or Easy chart in real time.
+  - Mixes embedded backing, vocal, instrument, and drum stems in sync with the highways for `.zip`, `.sng`, and `.rb3con` inputs.
   - Renders gems, open notes, sustains, chords, HOPOs, and tempo changes.
   - Real-time note counts, chord statistics, resolution, and BPM inspector.
 - 🌐 **Multi-Language (i18n)**: Built-in instant language switcher for **English (EN)** and **Português do Brasil (PT-BR)**.

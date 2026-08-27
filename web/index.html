@@ -96,23 +96,9 @@
       </div>
     </section>
 
-    <section class="page-section" aria-labelledby="fileWorkspaceTitle">
-      <div class="section-heading section-heading-row">
-        <span>2</span>
-        <div>
-          <h2 id="fileWorkspaceTitle" data-i18n="file.title">New EMHX file</h2>
-          <p data-i18n="file.help">Check the selected file and follow its status here.</p>
-        </div>
-        <span id="queueCounter" class="file-counter">No file</span>
-      </div>
-
-      <div id="queueList" class="queue-list"></div>
-
-    </section>
-
     <section id="inspectorPanel" class="page-section inspector-panel is-empty" aria-labelledby="inspectorPanelTitle">
       <div class="section-heading section-heading-row">
-        <span>3</span>
+        <span>2</span>
         <div>
           <h2 id="inspectorPanelTitle" data-i18n="inspector.title">Review the result</h2>
           <p data-i18n="inspector.help">After processing, compare the generated difficulties on the highway.</p>
@@ -121,9 +107,8 @@
       </div>
 
       <div class="visualizer-top-bar">
-        <div id="diffTabs" class="diff-selector-tabs" aria-label="Difficulty">
-          <button class="diff-tab active" data-diff="Expert" data-i18n="diff.expert">Expert</button>
-          <button class="diff-tab" data-diff="Hard" data-i18n="diff.hard">Hard</button>
+        <div id="diffTabs" class="diff-selector-tabs" aria-label="Comparison difficulty" data-i18n-aria-label="inspector.compareDifficulty">
+          <button class="diff-tab active" data-diff="Hard" data-i18n="diff.hard">Hard</button>
           <button class="diff-tab" data-diff="Medium" data-i18n="diff.medium">Medium</button>
           <button class="diff-tab" data-diff="Easy" data-i18n="diff.easy">Easy</button>
         </div>
@@ -140,8 +125,26 @@
         </label>
       </div>
 
-      <div class="canvas-wrapper">
-        <canvas id="highwayCanvas"></canvas>
+      <div class="highway-comparison">
+        <div class="highway-track">
+          <div class="highway-track-heading">
+            <strong>Expert</strong>
+            <span data-i18n="inspector.original">Original</span>
+          </div>
+          <div class="canvas-wrapper">
+            <canvas id="expertHighwayCanvas" aria-label="Expert source highway" data-i18n-aria-label="inspector.expertHighway"></canvas>
+          </div>
+        </div>
+
+        <div class="highway-track">
+          <div class="highway-track-heading">
+            <strong id="selectedDifficultyLabel">Hard</strong>
+            <span data-i18n="inspector.generated">Generated</span>
+          </div>
+          <div class="canvas-wrapper">
+            <canvas id="highwayCanvas" aria-label="Generated difficulty highway" data-i18n-aria-label="inspector.generatedHighway"></canvas>
+          </div>
+        </div>
       </div>
 
       <div class="playback-controls">
@@ -159,6 +162,19 @@
         <div class="stat-item"><dt data-i18n="stat.bpm">BPM</dt><dd id="statBpm">—</dd></div>
         <div class="stat-item"><dt data-i18n="stat.res">Resolution</dt><dd id="statRes">—</dd></div>
       </dl>
+    </section>
+
+    <section class="page-section" aria-labelledby="fileWorkspaceTitle">
+      <div class="section-heading section-heading-row">
+        <span>3</span>
+        <div>
+          <h2 id="fileWorkspaceTitle" data-i18n="file.title">New EMHX file</h2>
+          <p data-i18n="file.help">Check the selected file and follow its status here.</p>
+        </div>
+        <span id="queueCounter" class="file-counter">No file</span>
+      </div>
+
+      <div id="queueList" class="queue-list"></div>
     </section>
   </main>
 

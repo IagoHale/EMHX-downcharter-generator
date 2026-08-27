@@ -537,8 +537,7 @@ summary:focus-visible {
   gap: 8px;
 }
 
-.queue-actions .btn-primary,
-.queue-actions .btn-secondary {
+.queue-actions .btn-primary {
   min-height: 36px;
   padding-block: 7px;
 }
@@ -659,7 +658,7 @@ summary:focus-visible {
 }
 
 .inspector-panel.is-empty .visualizer-top-bar,
-.inspector-panel.is-empty .canvas-wrapper,
+.inspector-panel.is-empty .highway-comparison,
 .inspector-panel.is-empty .playback-controls,
 .inspector-panel.is-empty .stats-row {
   display: none;
@@ -725,10 +724,36 @@ summary:focus-visible {
   font-size: 0.72rem;
 }
 
+.highway-comparison {
+  display: grid;
+  gap: 12px;
+}
+
+.highway-track {
+  min-width: 0;
+}
+
+.highway-track-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  color: var(--ink-muted);
+  font-size: 0.64rem;
+  text-transform: uppercase;
+}
+
+.highway-track-heading strong {
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
 .canvas-wrapper {
   position: relative;
   width: 100%;
-  height: 330px;
+  height: 220px;
   overflow: hidden;
   border-radius: var(--radius-sm);
   background: #0b0e14;
@@ -971,8 +996,7 @@ summary:focus-visible {
     width: 100%;
   }
 
-  .queue-actions .btn-primary,
-  .queue-actions .btn-secondary {
+  .queue-actions .btn-primary {
     flex: 1;
   }
 
@@ -992,7 +1016,7 @@ summary:focus-visible {
   }
 
   .canvas-wrapper {
-    height: 280px;
+    height: 200px;
   }
 
   .stats-row {

@@ -784,6 +784,7 @@ test('processSngFile converts MIDI to notes.chart, removes notes.mid, and propag
   ];
   const midiBytes = Uint8Array.from([...header, ...track1, ...track2]);
   const audioBytes = Uint8Array.of(1, 2, 3, 4);
+  const vocalsBytes = Uint8Array.of(5, 6, 7, 8);
 
   const inputSng = encodeReferenceSng({
     xorMask: XOR_MASK,
@@ -795,6 +796,7 @@ test('processSngFile converts MIDI to notes.chart, removes notes.mid, and propag
     files: new Map([
       ['notes.mid', midiBytes],
       ['song.opus', audioBytes],
+      ['vocals.opus', vocalsBytes],
     ]),
   });
 
@@ -804,6 +806,8 @@ test('processSngFile converts MIDI to notes.chart, removes notes.mid, and propag
   assert.ok(result.audioBlob instanceof Blob);
   assert.match(result.audioBlob.type, /^audio\/ogg/);
   assert.deepEqual(new Uint8Array(await result.audioBlob.arrayBuffer()), audioBytes);
+  assert.equal(result.audioBlobs.length, 2);
+  assert.deepEqual(new Uint8Array(await result.audioBlobs[1].arrayBuffer()), vocalsBytes);
 
   const outputBuffer = await result.outputBlob.arrayBuffer();
   const parsedOut = decodeReferenceSng(outputBuffer);
@@ -811,6 +815,7 @@ test('processSngFile converts MIDI to notes.chart, removes notes.mid, and propag
   assert.equal(parsedOut.files.has('notes.mid'), false);
   assert.equal(parsedOut.files.has('notes.chart'), true);
   assert.deepEqual(parsedOut.files.get('song.opus'), audioBytes);
+  assert.deepEqual(parsedOut.files.get('vocals.opus'), vocalsBytes);
 
   const chartText = decoder.decode(parsedOut.files.get('notes.chart'));
   assert.ok(chartText.includes('[ExpertSingle]'));
@@ -850,16 +855,25 @@ test('DownchartEngine remaps open notes (lane 7) to Green (lane 0) on Medium and
   assert.ok(!easyNotes.includes('N 7'));
 });
 
-test('audio preview prefers the full song mix over individual stems', async () => {
-  const { findPreviewAudioPath } = await import('../web/js/audio-preview.js');
-  const selected = findPreviewAudioPath([
+test('audio preview keeps the main mix first and includes every stem', async () => {
+  const { findPreviewAudioPath, findPreviewAudioPaths } = await import('../web/js/audio-preview.js');
+  const paths = [
     'Artist - Song/guitar.ogg',
     'Artist - Song/song.mp3',
     'Artist - Song/song.ogg',
+    'Artist - Song/vocals.ogg',
+    'Artist - Song/preview.ogg',
     'Artist - Song/notes.chart',
-  ]);
+  ];
+  const selected = findPreviewAudioPath(paths);
+  const selectedPaths = findPreviewAudioPaths(paths);
 
   assert.equal(selected, 'Artist - Song/song.ogg');
+  assert.deepEqual(selectedPaths, [
+    'Artist - Song/song.ogg',
+    'Artist - Song/guitar.ogg',
+    'Artist - Song/vocals.ogg',
+  ]);
 });
 
 test('DownchartEngine makes Hard lighter while preserving five-fret and open-note play', async () => {
@@ -904,6 +918,9 @@ test('ZipHandler.processZipFile processes zip archives containing song.ini witho
     },
     'Pitty - Na Sua Estante/song.ogg': {
       async: async (type) => type === 'uint8array' ? Uint8Array.of(9, 8, 7) : null
+    },
+    'Pitty - Na Sua Estante/vocals.ogg': {
+      async: async (type) => type === 'uint8array' ? Uint8Array.of(6, 5, 4) : null
     }
   };
 
@@ -927,6 +944,8 @@ test('ZipHandler.processZipFile processes zip archives containing song.ini witho
   assert.equal(result.songInfo.song.artist, 'Pitty');
   assert.equal(result.audioBlob.type, 'audio/ogg');
   assert.deepEqual(new Uint8Array(await result.audioBlob.arrayBuffer()), Uint8Array.of(9, 8, 7));
+  assert.equal(result.audioBlobs.length, 2);
+  assert.deepEqual(new Uint8Array(await result.audioBlobs[1].arrayBuffer()), Uint8Array.of(6, 5, 4));
   assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[HardSingle]'));
   assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[MediumSingle]'));
   assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[EasySingle]'));

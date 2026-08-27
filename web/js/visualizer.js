@@ -19,6 +19,8 @@ export class ChartVisualizer {
     this.animationFrameId = null;
     this.audio = null;
     this.audioUrl = null;
+    this.audioTracks = [];
+    this.audioUrls = [];
 
     // Fret Colors (Clone Hero Standard Neon Palette)
     this.fretColors = {
@@ -75,13 +77,19 @@ export class ChartVisualizer {
     this.draw();
   }
 
-  loadAudio(audioBlob) {
+  loadAudio(audioSource) {
     this.clearAudio();
-    if (!audioBlob) return;
+    const audioBlobs = (Array.isArray(audioSource) ? audioSource : [audioSource]).filter(Boolean);
+    if (audioBlobs.length === 0) return;
 
-    this.audioUrl = URL.createObjectURL(audioBlob);
-    this.audio = new Audio(this.audioUrl);
-    this.audio.preload = 'metadata';
+    this.audioUrls = audioBlobs.map(audioBlob => URL.createObjectURL(audioBlob));
+    this.audioTracks = this.audioUrls.map(audioUrl => {
+      const track = new Audio(audioUrl);
+      track.preload = 'metadata';
+      return track;
+    });
+    this.audio = this.audioTracks[0];
+    this.audioUrl = this.audioUrls[0];
     this.audio.addEventListener('loadedmetadata', () => {
       this.seek(this.currentTime);
       if (this.onDurationChange) this.onDurationChange(this.getDuration());
@@ -95,6 +103,7 @@ export class ChartVisualizer {
     this.audio.addEventListener('ended', () => {
       this.isPlaying = false;
       this.currentTime = this.getDuration();
+      this.audioTracks.forEach(track => track.pause());
       if (this.animationFrameId) {
         cancelAnimationFrame(this.animationFrameId);
         this.animationFrameId = null;
@@ -103,23 +112,23 @@ export class ChartVisualizer {
       if (this.onTimeUpdate) this.onTimeUpdate(this.currentTime);
       if (this.onPlaybackStateChange) this.onPlaybackStateChange(false);
     });
-    this.audio.load();
+    this.audioTracks.forEach(track => track.load());
   }
 
   clearAudio() {
-    if (this.audio) {
-      this.audio.pause();
-      this.audio.removeAttribute('src');
-      this.audio = null;
-    }
-    if (this.audioUrl) {
-      URL.revokeObjectURL(this.audioUrl);
-      this.audioUrl = null;
-    }
+    this.audioTracks.forEach(track => {
+      track.pause();
+      track.removeAttribute('src');
+    });
+    this.audioUrls.forEach(audioUrl => URL.revokeObjectURL(audioUrl));
+    this.audioTracks = [];
+    this.audioUrls = [];
+    this.audio = null;
+    this.audioUrl = null;
   }
 
   hasAudio() {
-    return Boolean(this.audio);
+    return this.audioTracks.length > 0;
   }
 
   getDuration() {
@@ -137,11 +146,11 @@ export class ChartVisualizer {
 
   seek(seconds) {
     this.currentTime = Math.min(this.getDuration(), Math.max(0, seconds));
-    if (this.audio) {
+    this.audioTracks.forEach(track => {
       try {
-        this.audio.currentTime = this.currentTime;
+        track.currentTime = this.currentTime;
       } catch {}
-    }
+    });
     this.draw();
   }
 
@@ -151,13 +160,17 @@ export class ChartVisualizer {
     this.isPlaying = true;
     this.lastFrameTime = performance.now();
     if (this.audio) {
-      this.audio.currentTime = this.currentTime;
-      const playPromise = this.audio.play();
-      if (playPromise) {
-        playPromise.catch(() => {
-          this.pause();
-        });
-      }
+      this.audioTracks.forEach(track => {
+        try {
+          track.currentTime = this.currentTime;
+        } catch {}
+        const playPromise = track.play();
+        if (playPromise) {
+          playPromise.catch(() => {
+            if (track === this.audio) this.pause();
+          });
+        }
+      });
     }
     if (this.onPlaybackStateChange) this.onPlaybackStateChange(true);
     this._loop();
@@ -169,7 +182,7 @@ export class ChartVisualizer {
       if (Number.isFinite(this.audio.currentTime)) {
         this.currentTime = this.audio.currentTime;
       }
-      this.audio.pause();
+      this.audioTracks.forEach(track => track.pause());
     }
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
@@ -192,6 +205,18 @@ export class ChartVisualizer {
 
     if (this.audio) {
       this.currentTime = this.audio.currentTime;
+      this.audioTracks.forEach(track => {
+        if (
+          track !== this.audio &&
+          !track.paused &&
+          Number.isFinite(track.currentTime) &&
+          Math.abs(track.currentTime - this.currentTime) > 0.08
+        ) {
+          try {
+            track.currentTime = this.currentTime;
+          } catch {}
+        }
+      });
     } else {
       this.currentTime += dt * this.playbackSpeed;
       if (this.currentTime > this.getDuration() + 2) {
@@ -236,7 +261,7 @@ export class ChartVisualizer {
     const logicalWidth = height;
     const logicalHeight = width;
     const hitLineY = logicalHeight - 90;
-    const highwayWidth = Math.max(240, logicalWidth - 48);
+    const highwayWidth = Math.max(160, logicalWidth - 36);
     const highwayLeft = (logicalWidth - highwayWidth) / 2;
     const laneWidth = highwayWidth / 5;
 

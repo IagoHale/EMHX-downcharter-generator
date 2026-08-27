@@ -347,7 +347,7 @@ export class Rb3ConHandler {
    * 
    * @param {File|Blob} file 
    * @param {Object} options { forceReplace: boolean }
-   * @returns {Promise<{ outputName: string, outputBlob: Blob, songInfo: Object, audioBlob: Blob|null }>}
+   * @returns {Promise<{ outputName: string, outputBlob: Blob, songInfo: Object, audioBlob: Blob|null, audioBlobs: Blob[] }>}
    */
   static async processRb3ConFile(file, options = {}) {
     const arrayBuffer = await file.arrayBuffer();
@@ -480,7 +480,8 @@ export class Rb3ConHandler {
       outputName,
       outputBlob,
       songInfo: parsedChart,
-      audioBlob
+      audioBlob,
+      audioBlobs: audioBlob ? [audioBlob] : []
     };
   }
 }
