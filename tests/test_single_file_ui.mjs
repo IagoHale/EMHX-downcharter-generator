@@ -47,12 +47,18 @@ test('web UI exposes only the single-file import and download flow', async () =>
   assert.match(app, /selectedFileOverlay\.hidden = false/);
   assert.doesNotMatch(html, /<details[^>]*config-panel/);
   assert.match(html, /id="btnProcessFile"[\s\S]*id="chkForceReplace"/);
+  assert.match(html, /id="chkSlowerMedium"/);
+  assert.match(app, /slowerMedium: this\.chkSlowerMedium\.checked/);
+  assert.match(translations, /'config\.slowerMedium': 'Medium mais lento em músicas rápidas'/);
   assert.match(html, /id="diffTabs"[\s\S]*data-diff="Hard"[\s\S]*data-diff="Medium"[\s\S]*data-diff="Easy"/);
   assert.doesNotMatch(html.slice(html.indexOf('id="diffTabs"'), html.indexOf('class="instrument-control"')), /data-diff="Expert"/);
   assert.match(html, /id="expertHighwayCanvas"[\s\S]*id="highwayCanvas"/);
   assert.match(html, /class="diff-tab active" data-diff="Medium"/);
   assert.match(html, /id="selectedDifficultyLabel">Medium</);
+  assert.match(html, /src="js\/bundle\.js\?v=20260827-medium-default"/);
   assert.match(app, /this\.currentDifficulty = 'Medium'/);
+  assert.match(app, /this\.setComparisonDifficulty\('Medium', false\)/);
+  assert.match(app, /tab\.classList\.toggle\('active', tab\.dataset\.diff === this\.currentDifficulty\)/);
   assert.match(app, /this\.expertVisualizer\.loadChart\(songInfo, expertSection\)/);
   assert.match(app, /this\.expertVisualizer\.currentTime = timeSec/);
   assert.ok(html.indexOf('id="inspectorPanel"') < html.indexOf('id="fileWorkspaceTitle"'));

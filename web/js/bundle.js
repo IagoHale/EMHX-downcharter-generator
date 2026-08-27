@@ -35,11 +35,12 @@ var CloneHeroTools = (() => {
      * Process a full .chart text content and generate missing difficulties.
      * 
      * @param {string} chartText - Complete .chart file content
-     * @param {Object} options - Options { forceReplace: boolean, defaultResolution: number }
+     * @param {Object} options - Options { forceReplace: boolean, slowerMedium: boolean, defaultResolution: number }
      * @returns {{ chartText: string }}
      */
     static processChart(chartText, options = {}) {
       const forceReplace = options.forceReplace ?? false;
+      const slowerMedium = options.slowerMedium ?? false;
       const defaultResolution = options.defaultResolution || 192;
       let resolution = defaultResolution;
       const resMatch = chartText.match(/Resolution\s*=\s*(\d+)/i);
@@ -70,7 +71,7 @@ var CloneHeroTools = (() => {
       for (const exp of expertMatches) {
         const difficulties = [
           { name: "Hard", fn: (txt) => this.downchartNotes(txt, "Hard", resolution) },
-          { name: "Medium", fn: (txt) => this.downchartNotes(txt, "Medium", resolution) },
+          { name: "Medium", fn: (txt) => this.downchartNotes(txt, "Medium", resolution, { slowerMedium }) },
           { name: "Easy", fn: (txt) => this.downchartNotes(txt, "Easy", resolution) }
         ];
         const currentExpRegex = new RegExp(`(\\[Expert${exp.instrument}\\]\\s*\\{[\\s\\S]*?\\})`);
@@ -105,9 +106,10 @@ ${downchartedNotes}
      * @param {string} notesStr - Raw string content inside the section brackets
      * @param {string} difficulty - 'Hard' | 'Medium' | 'Easy'
      * @param {number} resolution - Chart resolution (ticks per beat)
+     * @param {Object} options - Difficulty options { slowerMedium: boolean }
      * @returns {string} - Downcharted notes string
      */
-    static downchartNotes(notesStr, difficulty, resolution = 192) {
+    static downchartNotes(notesStr, difficulty, resolution = 192, options = {}) {
       const rawLines = notesStr.split(/\r?\n/);
       const parsedNotes = [];
       const otherEvents = [];
@@ -141,7 +143,7 @@ ${downchartedNotes}
       }
       const sortedTicks = Array.from(notesByTick.keys()).sort((a, b) => a - b);
       const keptNotes = [];
-      const minInterval = difficulty === "Hard" ? Math.max(1, Math.floor(resolution / 4)) : difficulty === "Medium" ? Math.max(1, Math.floor(resolution / 2)) : resolution;
+      const minInterval = difficulty === "Hard" ? Math.max(1, Math.floor(resolution / 4)) : difficulty === "Medium" ? options.slowerMedium ? resolution : Math.max(1, Math.floor(resolution / 2)) : resolution;
       const maxChordSize = difficulty === "Easy" ? 1 : 2;
       let lastKeptTick = -999999;
       let currentHardBeat = -1;
@@ -2501,6 +2503,7 @@ ${downchartedNotes}
       "stat.bpm": "BPM",
       "stat.res": "Resolution",
       "config.forceReplace": "Overwrite existing lower difficulties",
+      "config.slowerMedium": "Slower Medium for fast songs",
       "footer.repository": "Repository"
     },
     "pt-br": {
@@ -2562,6 +2565,7 @@ ${downchartedNotes}
       "stat.bpm": "BPM",
       "stat.res": "Resolução",
       "config.forceReplace": "Sobrescrever dificuldades inferiores existentes",
+      "config.slowerMedium": "Medium mais lento em músicas rápidas",
       "footer.repository": "Repositório"
     }
   };
@@ -3110,6 +3114,7 @@ ${downchartedNotes}
       this.statBpm = document.getElementById("statBpm");
       this.statRes = document.getElementById("statRes");
       this.chkForceReplace = document.getElementById("chkForceReplace");
+      this.chkSlowerMedium = document.getElementById("chkSlowerMedium");
       this.btnEmhxHelp = document.getElementById("btnEmhxHelp");
       this.btnCloseEmhxHelp = document.getElementById("btnCloseEmhxHelp");
       this.emhxHelpDialog = document.getElementById("emhxHelpDialog");
@@ -3205,10 +3210,7 @@ ${downchartedNotes}
       this.btnClearQueue.addEventListener("click", () => this.clearQueue());
       this.diffTabs.querySelectorAll(".diff-tab").forEach((tab) => {
         tab.addEventListener("click", () => {
-          this.diffTabs.querySelectorAll(".diff-tab").forEach((t) => t.classList.remove("active"));
-          tab.classList.add("active");
-          this.currentDifficulty = tab.dataset.diff;
-          this.updateVisualizerSection();
+          this.setComparisonDifficulty(tab.dataset.diff);
         });
       });
       this.instrumentSelect.addEventListener("change", (e) => {
@@ -3250,6 +3252,17 @@ ${downchartedNotes}
     updateComparisonLabels() {
       if (!this.selectedDifficultyLabel) return;
       this.selectedDifficultyLabel.textContent = I18n.t(`diff.${this.currentDifficulty.toLowerCase()}`);
+    }
+    setComparisonDifficulty(difficulty, updateVisualizer = true) {
+      const allowedDifficulties = ["Hard", "Medium", "Easy"];
+      this.currentDifficulty = allowedDifficulties.includes(difficulty) ? difficulty : "Medium";
+      this.diffTabs.querySelectorAll(".diff-tab").forEach((tab) => {
+        tab.classList.toggle("active", tab.dataset.diff === this.currentDifficulty);
+      });
+      this.updateComparisonLabels();
+      if (updateVisualizer && this.visualizer?.parsedChart) {
+        this.updateVisualizerSection();
+      }
     }
     updatePlaybackAvailability() {
       const label = I18n.t(this.visualizer.hasAudio() ? "inspector.playWithAudio" : "inspector.playChartOnly");
@@ -3368,7 +3381,8 @@ ${downchartedNotes}
       item.status = "processing";
       this.renderQueue();
       const options = {
-        forceReplace: this.chkForceReplace.checked
+        forceReplace: this.chkForceReplace.checked,
+        slowerMedium: this.chkSlowerMedium.checked
       };
       const lowerName = item.name.toLowerCase();
       try {
@@ -3485,6 +3499,7 @@ ${downchartedNotes}
       this.resetInspector();
     }
     resetInspector() {
+      this.setComparisonDifficulty("Medium", false);
       this.visualizer.pause();
       this.visualizer.clearAudio();
       this.visualizer.parsedChart = null;

@@ -71,6 +71,7 @@ export const translations = {
     'stat.res': 'Resolution',
 
     'config.forceReplace': 'Overwrite existing lower difficulties',
+    'config.slowerMedium': 'Slower Medium for fast songs',
 
     'footer.repository': 'Repository',
   },
@@ -142,6 +143,7 @@ export const translations = {
     'stat.res': 'Resolução',
 
     'config.forceReplace': 'Sobrescrever dificuldades inferiores existentes',
+    'config.slowerMedium': 'Medium mais lento em músicas rápidas',
 
     'footer.repository': 'Repositório',
   },

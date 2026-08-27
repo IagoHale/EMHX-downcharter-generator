@@ -61,6 +61,7 @@ export class AppController {
     this.statRes = document.getElementById('statRes');
 
     this.chkForceReplace = document.getElementById('chkForceReplace');
+    this.chkSlowerMedium = document.getElementById('chkSlowerMedium');
 
     this.btnEmhxHelp = document.getElementById('btnEmhxHelp');
     this.btnCloseEmhxHelp = document.getElementById('btnCloseEmhxHelp');
@@ -181,10 +182,7 @@ export class AppController {
     // Difficulty Tabs
     this.diffTabs.querySelectorAll('.diff-tab').forEach(tab => {
       tab.addEventListener('click', () => {
-        this.diffTabs.querySelectorAll('.diff-tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        this.currentDifficulty = tab.dataset.diff;
-        this.updateVisualizerSection();
+        this.setComparisonDifficulty(tab.dataset.diff);
       });
     });
 
@@ -235,6 +233,18 @@ export class AppController {
   updateComparisonLabels() {
     if (!this.selectedDifficultyLabel) return;
     this.selectedDifficultyLabel.textContent = I18n.t(`diff.${this.currentDifficulty.toLowerCase()}`);
+  }
+
+  setComparisonDifficulty(difficulty, updateVisualizer = true) {
+    const allowedDifficulties = ['Hard', 'Medium', 'Easy'];
+    this.currentDifficulty = allowedDifficulties.includes(difficulty) ? difficulty : 'Medium';
+    this.diffTabs.querySelectorAll('.diff-tab').forEach(tab => {
+      tab.classList.toggle('active', tab.dataset.diff === this.currentDifficulty);
+    });
+    this.updateComparisonLabels();
+    if (updateVisualizer && this.visualizer?.parsedChart) {
+      this.updateVisualizerSection();
+    }
   }
 
   updatePlaybackAvailability() {
@@ -387,7 +397,8 @@ export class AppController {
     this.renderQueue();
 
     const options = {
-      forceReplace: this.chkForceReplace.checked
+      forceReplace: this.chkForceReplace.checked,
+      slowerMedium: this.chkSlowerMedium.checked
     };
     const lowerName = item.name.toLowerCase();
 
@@ -531,6 +542,7 @@ export class AppController {
   }
 
   resetInspector() {
+    this.setComparisonDifficulty('Medium', false);
     this.visualizer.pause();
     this.visualizer.clearAudio();
     this.visualizer.parsedChart = null;

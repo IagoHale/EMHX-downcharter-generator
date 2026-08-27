@@ -855,6 +855,29 @@ test('DownchartEngine remaps open notes (lane 7) to Green (lane 0) on Medium and
   assert.ok(!easyNotes.includes('N 7'));
 });
 
+test('DownchartEngine optionally gives Medium quarter-note spacing without changing its chord rules', async () => {
+  const { DownchartEngine } = await import('../web/js/downchart-engine.js');
+  const expertNotes = [
+    '  0 = N 0 0',
+    '  0 = N 1 0',
+    '  96 = N 2 0',
+    '  192 = N 3 0',
+    '  192 = N 4 0',
+    '  288 = N 1 0',
+    '  384 = N 0 0',
+  ].join('\n');
+
+  const standard = DownchartEngine.downchartNotes(expertNotes, 'Medium', 192);
+  const slower = DownchartEngine.downchartNotes(expertNotes, 'Medium', 192, { slowerMedium: true });
+
+  assert.match(standard, /96 = N 2 0/);
+  assert.doesNotMatch(slower, /96 = N|288 = N/);
+  assert.match(slower, /0 = N 0 0/);
+  assert.match(slower, /0 = N 1 0/);
+  assert.match(slower, /192 = N 3 0/);
+  assert.doesNotMatch(slower, /192 = N 4 0/);
+});
+
 test('audio preview keeps the main mix first and includes every stem', async () => {
   const { findPreviewAudioPath, findPreviewAudioPaths } = await import('../web/js/audio-preview.js');
   const paths = [

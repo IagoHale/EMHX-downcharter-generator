@@ -10,11 +10,12 @@ export class DownchartEngine {
    * Process a full .chart text content and generate missing difficulties.
    * 
    * @param {string} chartText - Complete .chart file content
-   * @param {Object} options - Options { forceReplace: boolean, defaultResolution: number }
+   * @param {Object} options - Options { forceReplace: boolean, slowerMedium: boolean, defaultResolution: number }
    * @returns {{ chartText: string }}
    */
   static processChart(chartText, options = {}) {
     const forceReplace = options.forceReplace ?? false;
+    const slowerMedium = options.slowerMedium ?? false;
     const defaultResolution = options.defaultResolution || 192;
 
     // Extract resolution from [Song] section
@@ -54,7 +55,7 @@ export class DownchartEngine {
     for (const exp of expertMatches) {
       const difficulties = [
         { name: 'Hard', fn: (txt) => this.downchartNotes(txt, 'Hard', resolution) },
-        { name: 'Medium', fn: (txt) => this.downchartNotes(txt, 'Medium', resolution) },
+        { name: 'Medium', fn: (txt) => this.downchartNotes(txt, 'Medium', resolution, { slowerMedium }) },
         { name: 'Easy', fn: (txt) => this.downchartNotes(txt, 'Easy', resolution) }
       ];
 
@@ -93,9 +94,10 @@ export class DownchartEngine {
    * @param {string} notesStr - Raw string content inside the section brackets
    * @param {string} difficulty - 'Hard' | 'Medium' | 'Easy'
    * @param {number} resolution - Chart resolution (ticks per beat)
+   * @param {Object} options - Difficulty options { slowerMedium: boolean }
    * @returns {string} - Downcharted notes string
    */
-  static downchartNotes(notesStr, difficulty, resolution = 192) {
+  static downchartNotes(notesStr, difficulty, resolution = 192, options = {}) {
     // Parse lines
     const rawLines = notesStr.split(/\r?\n/);
     const parsedNotes = [];
@@ -142,7 +144,9 @@ export class DownchartEngine {
     const minInterval = difficulty === 'Hard'
       ? Math.max(1, Math.floor(resolution / 4)) // 16th notes
       : difficulty === 'Medium'
-        ? Math.max(1, Math.floor(resolution / 2)) // 8th notes
+        ? options.slowerMedium
+          ? resolution                              // Quarter notes (optional slower Medium)
+          : Math.max(1, Math.floor(resolution / 2)) // 8th notes (standard Medium)
         : resolution;                              // Quarter notes (Easy)
 
     const maxChordSize = difficulty === 'Easy' ? 1 : 2;
