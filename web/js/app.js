@@ -16,7 +16,7 @@ export class AppController {
     this.activeItem = null;
     this.visualizer = null;
     this.expertVisualizer = null;
-    this.currentDifficulty = 'Hard';
+    this.currentDifficulty = 'Medium';
     this.currentInstrument = 'Single';
 
     this.initElements();

@@ -50,7 +50,9 @@ test('web UI exposes only the single-file import and download flow', async () =>
   assert.match(html, /id="diffTabs"[\s\S]*data-diff="Hard"[\s\S]*data-diff="Medium"[\s\S]*data-diff="Easy"/);
   assert.doesNotMatch(html.slice(html.indexOf('id="diffTabs"'), html.indexOf('class="instrument-control"')), /data-diff="Expert"/);
   assert.match(html, /id="expertHighwayCanvas"[\s\S]*id="highwayCanvas"/);
-  assert.match(app, /this\.currentDifficulty = 'Hard'/);
+  assert.match(html, /class="diff-tab active" data-diff="Medium"/);
+  assert.match(html, /id="selectedDifficultyLabel">Medium</);
+  assert.match(app, /this\.currentDifficulty = 'Medium'/);
   assert.match(app, /this\.expertVisualizer\.loadChart\(songInfo, expertSection\)/);
   assert.match(app, /this\.expertVisualizer\.currentTime = timeSec/);
   assert.ok(html.indexOf('id="inspectorPanel"') < html.indexOf('id="fileWorkspaceTitle"'));
