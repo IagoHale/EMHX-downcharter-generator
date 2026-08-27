@@ -23,22 +23,22 @@ Runs entirely in your web browser with zero server uploads, zero installations.
   - **Single Files**: Direct drag & drop for standalone `.chart` or `.mid` files.
 - 🎸 **Interactive Canvas Highway Inspector**:
   - Full animated HTML5 fretboard to preview charts in real time.
+  - Plays package audio in sync with the highway when a supported mix is embedded in `.zip`, `.sng`, or `.rb3con` inputs.
   - Renders gems, open notes, sustains, chords, HOPOs, and tempo changes.
   - Real-time note counts, chord statistics, resolution, and BPM inspector.
 - 🌐 **Multi-Language (i18n)**: Built-in instant language switcher for **English (EN)** and **Português do Brasil (PT-BR)**.
-- 📂 **Batch & Folder Drag-and-Drop**: Drop multiple charts simultaneously or select entire song directories for batch downcharting, with 1-click batch ZIP download.
-- 📱 **PWA Ready**: Installable as a progressive desktop or mobile app with offline support.
+- 📄 **Focused Single-File Workflow**: Import, process, inspect, and download one song at a time. Selecting another file replaces the current one.
 
 ---
 
 ## 🛠️ How it Works & Charting Rules
 
-Most community-charted songs only ship an Expert track. This tool parses the note data and applies Moonscraper-accurate downcharting:
+Most community-charted songs only ship an Expert track. This tool parses the note data and applies progressive difficulty rules:
 
 | Difficulty | Speed limit | Chord limit | Fret remapping | Open Notes |
 | :--- | :--- | :--- | :--- | :--- |
 | **Expert** | Unmodified | Unmodified | All 5 frets (0–4) | Supported (`lane 7`) |
-| **Hard** | None (pass-through) | Unmodified | All 5 frets (0–4) | Supported (`lane 7`) |
+| **Hard** | 16th notes (`res / 4`), up to 3 attacks per beat | 2 notes max | All 5 frets (0–4) | Supported (`lane 7`) |
 | **Medium** | 8th notes (`res / 2`) | 2 notes max | Orange (4) → Blue (3) | Remapped to Green (0) |
 | **Easy** | Quarter notes (`res`) | 1 note max (singles) | Blue (3) & Orange (4) → Yellow (2) | Remapped to Green (0) |
 
@@ -51,7 +51,7 @@ This web application was created by porting, consolidating, and enhancing the co
 1. **Pure JavaScript Architecture**: Replaced the Python CLI engine with pure, zero-dependency ES2020 JavaScript modules running client-side.
 2. **Native SNG Support**: Implemented a standalone, spec-compliant binary parser and generator for the `SNGPKG` format without needing external desktop binaries.
 3. **In-Browser MIDI Engine**: Built an in-memory MIDI-to-Chart binary parser in JavaScript.
-4. **GUI & Highway Visualizer**: Added an interactive UI with queue management, animated fretboard inspection, and batch downloading.
+4. **GUI & Highway Visualizer**: Added a focused single-file UI with animated fretboard inspection and direct per-file downloading.
 
 ---
 
@@ -68,16 +68,29 @@ This project builds upon the foundational algorithms and specifications created 
 
 ---
 
+## Local preview
+
+Use the project server instead of opening `web/index.html` through `file://`:
+
+```bash
+npm run build:web
+npm run dev:web
+```
+
+Then open `http://127.0.0.1:4173`. The preview server disables browser caching so the latest generated bundle is always loaded.
+
+---
+
 ## 💻 Project Structure
 
 ```text
 ├── web/
 │   ├── index.html          # Main HTML5 application
-│   ├── manifest.json       # PWA manifest
 │   ├── css/
-│   │   └── style.css       # Neon dark-theme stylesheet
+│   │   └── style.css       # Clear, compact single-file interface
 │   └── js/
-│       ├── app.js          # Controller & queue manager
+│       ├── app.js          # Single-file workflow controller
+│       ├── audio-preview.js # Package audio selection for synchronized preview
 │       ├── chart-parser.js # .chart format parser & AST
 │       ├── downchart-engine.js # Difficulty generation algorithms
 │       ├── dta-parser.js   # Rock Band songs.dta parser & INI generator
@@ -89,9 +102,12 @@ This project builds upon the foundational algorithms and specifications created 
 │       ├── zip-handler.js  # In-memory ZIP package processor
 │       └── bundle.js       # Compiled production artifact (do not edit directly)
 ├── scripts/
-│   └── build-web.mjs       # esbuild bundler script
+│   ├── build-web.mjs       # esbuild bundler script
+│   └── serve-web.mjs       # Local static preview server
 ├── tests/
-│   └── test_sng_handler.mjs # Automated test suite (Node Test Runner)
+│   ├── test_sng_handler.mjs # SNG, ZIP, and downchart tests
+│   ├── test_rb3con_handler.mjs # DTA and RB3CON tests
+│   └── test_single_file_ui.mjs # Single-file UI contract tests
 ├── .github/workflows/
 │   └── deploy-pages.yml    # Auto-deployment to GitHub Pages
 ├── package.json

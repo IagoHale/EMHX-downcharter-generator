@@ -7,6 +7,7 @@
 import { DownchartEngine } from './downchart-engine.js';
 import { MidiConverter } from './midi-converter.js';
 import { ChartParser } from './chart-parser.js';
+import { createAudioPreviewBlob, findPreviewAudioPath } from './audio-preview.js';
 
 export class SngHandler {
   /**
@@ -631,17 +632,14 @@ export class SngHandler {
    * 
    * @param {File|Blob} sngFile 
    * @param {Object} options { forceReplace: boolean }
-   * @param {Function} onProgress 
    */
-  static async processSngFile(sngFile, options = {}, onProgress = () => {}) {
-    const logs = [];
-    const log = (msg) => { logs.push(msg); onProgress(msg); };
-
-    log(`Opening SNG container: ${sngFile.name}...`);
+  static async processSngFile(sngFile, options = {}) {
     const arrayBuffer = await sngFile.arrayBuffer();
     const parsedSng = this.parse(arrayBuffer);
-
-    log(`Parsed .sng container with ${parsedSng.files.size} files`);
+    const audioPath = findPreviewAudioPath(Array.from(parsedSng.files.keys()));
+    const audioBlob = audioPath
+      ? createAudioPreviewBlob(parsedSng.files.get(audioPath), audioPath)
+      : null;
 
     // Locate notes.chart or notes.mid
     let chartKey = null;
@@ -663,7 +661,6 @@ export class SngHandler {
     const textEncoder = new TextEncoder();
 
     if (!chartKey && midiKey) {
-      log(`Converting MIDI (${midiKey}) to notes.chart...`);
       const midiData = parsedSng.files.get(midiKey);
       chartContent = MidiConverter.convert(midiData, parsedSng.metadata || {});
       chartKey = 'notes.chart';
@@ -672,9 +669,7 @@ export class SngHandler {
       for (const mk of midiKeys) {
         parsedSng.files.delete(mk);
       }
-      log(`Generated notes.chart from MIDI and removed ${midiKeys.length} original MIDI file(s)`);
     } else if (chartKey) {
-      log(`Reading chart: ${chartKey}...`);
       try {
         chartContent = textDecoder.decode(parsedSng.files.get(chartKey));
       } catch {
@@ -685,17 +680,7 @@ export class SngHandler {
     }
 
     // Downchart
-    log('Generating Hard, Medium, and Easy difficulties...');
     const result = DownchartEngine.processChart(chartContent, options);
-
-    if (!result.modified) {
-      log('ℹ Chart already has all difficulties or has no Expert track.');
-    } else {
-      const genSummary = result.stats.instruments
-        .map(i => `${i.instrument}: +[${i.generated.join(', ')}]`)
-        .join('; ');
-      log(`✓ Generated difficulties: ${genSummary}`);
-    }
 
     // Update chart file in files map
     parsedSng.files.set(chartKey, textEncoder.encode(result.chartText));
@@ -714,20 +699,13 @@ export class SngHandler {
     }
 
     // Generate output .sng
-    log('Repacking .sng package...');
     const outputBuffer = this.generate(parsedSng);
     const outputBlob = new Blob([outputBuffer], { type: 'application/octet-stream' });
 
-    log(`✓ Successfully processed ${sngFile.name}`);
-
     return {
-      success: true,
-      originalName: sngFile.name,
       outputBlob,
-      chartText: result.chartText,
       songInfo: parsedChart,
-      isSng: true,
-      logs
+      audioBlob
     };
   }
 }

@@ -800,7 +800,10 @@ test('processSngFile converts MIDI to notes.chart, removes notes.mid, and propag
 
   const blob = new Blob([inputSng]);
   const result = await SngHandler.processSngFile(blob);
-  assert.equal(result.success, true);
+
+  assert.ok(result.audioBlob instanceof Blob);
+  assert.match(result.audioBlob.type, /^audio\/ogg/);
+  assert.deepEqual(new Uint8Array(await result.audioBlob.arrayBuffer()), audioBytes);
 
   const outputBuffer = await result.outputBlob.arrayBuffer();
   const parsedOut = decodeReferenceSng(outputBuffer);
@@ -834,8 +837,6 @@ test('DownchartEngine remaps open notes (lane 7) to Green (lane 0) on Medium and
 `;
 
   const result = DownchartEngine.processChart(chartInput);
-  assert.equal(result.modified, true);
-
   const medNotes = DownchartEngine.downchartNotes('  0 = N 7 0\n  192 = N 4 0\n  384 = N 7 96', 'Medium', 192);
   assert.ok(medNotes.includes('0 = N 0 0'));
   assert.ok(medNotes.includes('192 = N 3 0'));
@@ -849,6 +850,48 @@ test('DownchartEngine remaps open notes (lane 7) to Green (lane 0) on Medium and
   assert.ok(!easyNotes.includes('N 7'));
 });
 
+test('audio preview prefers the full song mix over individual stems', async () => {
+  const { findPreviewAudioPath } = await import('../web/js/audio-preview.js');
+  const selected = findPreviewAudioPath([
+    'Artist - Song/guitar.ogg',
+    'Artist - Song/song.mp3',
+    'Artist - Song/song.ogg',
+    'Artist - Song/notes.chart',
+  ]);
+
+  assert.equal(selected, 'Artist - Song/song.ogg');
+});
+
+test('DownchartEngine makes Hard lighter while preserving five-fret and open-note play', async () => {
+  const { DownchartEngine } = await import('../web/js/downchart-engine.js');
+  const expertNotes = [
+    '  0 = N 0 0',
+    '  0 = N 2 0',
+    '  0 = N 4 0',
+    '  0 = N 5 0',
+    '  48 = N 1 0',
+    '  96 = N 2 0',
+    '  144 = N 3 0',
+    '  192 = N 7 0',
+    '  216 = N 0 0',
+    '  240 = N 4 0',
+    '  288 = N 1 0',
+    '  336 = N 2 0',
+  ].join('\n');
+
+  const hardLines = DownchartEngine.downchartNotes(expertNotes, 'Hard', 192).split('\n');
+
+  assert.ok(hardLines.includes('  0 = N 0 0'));
+  assert.ok(hardLines.includes('  0 = N 4 0'));
+  assert.ok(hardLines.includes('  0 = N 5 0'));
+  assert.ok(!hardLines.includes('  0 = N 2 0'));
+  assert.ok(!hardLines.some(line => line.startsWith('  144 = N ')));
+  assert.ok(!hardLines.some(line => line.startsWith('  216 = N ')));
+  assert.ok(!hardLines.some(line => line.startsWith('  336 = N ')));
+  assert.ok(hardLines.includes('  192 = N 7 0'));
+  assert.ok(hardLines.includes('  240 = N 4 0'));
+});
+
 test('ZipHandler.processZipFile processes zip archives containing song.ini without ReferenceError', async () => {
   const { ZipHandler } = await import('../web/js/zip-handler.js');
 
@@ -858,6 +901,9 @@ test('ZipHandler.processZipFile processes zip archives containing song.ini witho
     },
     'Pitty - Na Sua Estante/song.ini': {
       async: async (type) => `[song]\nname = Na Sua Estante\nartist = Pitty\n`
+    },
+    'Pitty - Na Sua Estante/song.ogg': {
+      async: async (type) => type === 'uint8array' ? Uint8Array.of(9, 8, 7) : null
     }
   };
 
@@ -877,13 +923,11 @@ test('ZipHandler.processZipFile processes zip archives containing song.ini witho
   const mockFile = { name: 'Pitty - Na Sua Estante (RanthFox).zip' };
   const result = await ZipHandler.processZipFile(mockFile);
 
-  assert.equal(result.success, true);
   assert.equal(result.songInfo.song.name, 'Na Sua Estante');
   assert.equal(result.songInfo.song.artist, 'Pitty');
+  assert.equal(result.audioBlob.type, 'audio/ogg');
+  assert.deepEqual(new Uint8Array(await result.audioBlob.arrayBuffer()), Uint8Array.of(9, 8, 7));
   assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[HardSingle]'));
   assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[MediumSingle]'));
   assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[EasySingle]'));
 });
-
-
-

@@ -3,230 +3,206 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>EMHX Downcharter Generator — Clone Hero Difficulties, SNG & MIDI Converter</title>
-  <meta name="description" content="Free, 100% serverless web tool for Clone Hero. Automatically downcharts Expert-only charts into Hard, Medium, and Easy using Moonscraper algorithms. Supports .chart, .sng, .mid, .rb3con, and .zip files.">
+  <title>EMHX Downcharter — Clone Hero Difficulty Generator</title>
+  <meta name="description" content="Generate Hard, Medium, and Easy difficulties from one Expert-only Clone Hero chart. Everything runs locally in your browser.">
+  <link rel="icon" type="image/webp" href="assets/logo.webp">
 
-  <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-
-  <!-- Stylesheet -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
-
-  <!-- JSZip for Client-side ZIP Processing -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
 <body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand" aria-label="EMHX Downcharter">
+        <img src="assets/logo.webp" alt="" width="52" height="52">
+        <span class="brand-copy">
+          <strong>EMHX Downcharter</strong>
+          <small>Clone Hero difficulty generator</small>
+        </span>
+      </div>
 
-  <div class="app-container">
-    <!-- Header -->
-    <header class="app-header">
-      <div class="brand">
-        <div class="brand-icon">
-          <svg viewBox="0 0 24 24">
-            <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+      <div class="header-tools">
+        <span class="local-note" data-i18n="header.local">Local processing · no uploads</span>
+        <div class="lang-switcher" aria-label="Language">
+          <button class="lang-btn active" data-lang="en" title="English">EN</button>
+          <button class="lang-btn" data-lang="pt-br" title="Português (Brasil)">PT</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-container">
+    <section class="hero-section">
+      <h1><span data-i18n="hero.taglineLead">Turn <span>Expert-Only Charts</span> into Full</span> <span class="hero-emhx">EMHX<button id="btnEmhxHelp" class="emhx-help-button" type="button" aria-haspopup="dialog" aria-controls="emhxHelpDialog" aria-label="About EMHX" data-i18n-aria-label="help.open" data-i18n-title="help.open">?</button></span></h1>
+      <p data-i18n="hero.sub">Choose an Expert-only song file. The tool generates Hard, Medium, and Easy, then lets you review and download the result.</p>
+      <p class="format-list" data-i18n="hero.formats">Supports .chart, .sng, .mid, .rb3con, .con and .zip</p>
+    </section>
+
+    <section class="page-section" aria-labelledby="dropzoneTitle">
+      <div class="section-heading">
+        <span>1</span>
+        <div>
+          <h2 id="dropzoneTitle" data-i18n="dropzone.title">Choose a song file</h2>
+          <p data-i18n="dropzone.help">Drag one file here or select it from your computer.</p>
+        </div>
+      </div>
+
+      <div id="dropzone" class="dropzone-container">
+        <div class="dropzone-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 16V4"></path>
+            <path d="m7 9 5-5 5 5"></path>
+            <path d="M4 15v4h16v-4"></path>
           </svg>
         </div>
-        <div>
-          <h1 class="brand-title">CHART FIX</h1>
+        <div class="dropzone-copy">
+          <strong data-i18n="dropzone.action">Drop your file here</strong>
+          <small data-i18n="dropzone.subtitle">.chart, .sng, .mid, .rb3con, .con or .zip</small>
         </div>
-      </div>
+        <button id="btnSelectFile" class="btn-primary" type="button" data-i18n="btn.selectFile">Select file</button>
+        <input type="file" id="fileInput" accept=".zip,.sng,.chart,.mid,.midi,.rb3con,.con,.live,.pirs" hidden>
 
-      <div class="header-links">
-        <!-- Language Switcher -->
-        <div class="lang-switcher">
-          <button class="lang-btn active" data-lang="en" title="English">🇺🇸 EN</button>
-          <button class="lang-btn" data-lang="pt-br" title="Português (Brasil)">🇧🇷 PT-BR</button>
+        <div id="selectedFileOverlay" class="selected-file-overlay" hidden>
+          <div class="selected-file-info">
+            <div class="selected-file-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <path d="M14 2v6h6"></path>
+              </svg>
+            </div>
+            <div>
+              <small data-i18n="file.selected">Selected file</small>
+              <strong id="selectedFileName">—</strong>
+              <button id="btnChangeFile" class="btn-link" type="button" data-i18n="btn.changeFile">Choose another file</button>
+            </div>
+          </div>
+
+          <div class="selected-file-controls">
+            <button id="btnClearQueue" class="btn-text btn-remove-file" type="button" disabled data-i18n-title="tooltip.clearFile" data-i18n="btn.clearFile">Remove file</button>
+            <button id="btnProcessFile" class="btn-primary btn-generate" type="button" disabled data-i18n="btn.generateFile">Generate file</button>
+            <label class="checkbox-label">
+              <input type="checkbox" id="chkForceReplace">
+              <span data-i18n="config.forceReplace">Overwrite existing lower difficulties</span>
+            </label>
+            <div id="conversionProgress" class="conversion-progress" hidden>
+              <span data-i18n="status.converting">Generating the EMHX file. This may take a few minutes.</span>
+              <progress></progress>
+            </div>
+          </div>
         </div>
-      </div>
-    </header>
-
-    <!-- Hero Section -->
-    <section class="hero-section">
-      <h2 class="hero-tagline" data-i18n="hero.tagline">Turn <span>Expert-Only Charts</span> into Full EMHX</h2>
-      <p class="hero-sub" data-i18n="hero.sub">
-        Automatic Moonscraper-accurate downcharting from Expert to Hard, Medium, and Easy. Runs 100% locally in your browser with zero server uploads.
-      </p>
-      <div class="feature-pills">
-        <div class="pill"><span class="pill-dot green"></span> <span data-i18n="pill.formats">.chart, .sng, .mid, .rb3con & .zip Support</span></div>
-        <div class="pill"><span class="pill-dot blue"></span> <span data-i18n="pill.privacy">100% Client-Side & Private</span></div>
-        <div class="pill"><span class="pill-dot purple"></span> <span data-i18n="pill.engine">Moonscraper Downchart Algorithm</span></div>
       </div>
     </section>
 
-    <!-- Dropzone Area -->
-    <div id="dropzone" class="dropzone-container">
-      <div class="dropzone-icon-wrapper">
-        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-          <polyline points="17 8 12 3 7 8"></polyline>
-          <line x1="12" y1="3" x2="12" y2="15"></line>
-        </svg>
-      </div>
-      <h3 class="dropzone-title" data-i18n="dropzone.title">Drag & Drop Songs Here</h3>
-      <p class="dropzone-subtitle" data-i18n="dropzone.subtitle">Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> song packages, or select a folder</p>
-      <div class="dropzone-buttons">
-        <button id="btnSelectFiles" class="btn-primary">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="12" y1="18" x2="12" y2="12"></line>
-            <line x1="9" y1="15" x2="15" y2="15"></line>
-          </svg>
-          <span data-i18n="btn.selectFiles">Select Files (.zip, .sng, .rb3con, .chart, .mid)</span>
-        </button>
-        <button id="btnSelectFolder" class="btn-secondary">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-          </svg>
-          <span data-i18n="btn.selectFolder">Select Song Folder</span>
-        </button>
-      </div>
-      <input type="file" id="fileInput" multiple accept=".zip,.sng,.chart,.mid,.midi,.rb3con,.con,.live,.pirs" style="display: none;">
-      <input type="file" id="folderInput" webkitdirectory directory multiple style="display: none;">
-    </div>
-
-    <!-- Workspace Grid -->
-    <div class="workspace-grid">
-      <!-- Left Panel: Batch Queue -->
-      <div class="panel">
-        <div class="panel-header">
-          <h3 class="panel-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="8" y1="6" x2="21" y2="6"></line>
-              <line x1="8" y1="12" x2="21" y2="12"></line>
-              <line x1="8" y1="18" x2="21" y2="18"></line>
-              <line x1="3" y1="6" x2="3.01" y2="6"></line>
-              <line x1="3" y1="12" x2="3.01" y2="12"></line>
-              <line x1="3" y1="18" x2="3.01" y2="18"></line>
-            </svg>
-            <span data-i18n="queue.title">Songs Queue</span>
-            <span id="queueCounter" class="badge-counter">0 songs</span>
-          </h3>
-          <div class="queue-actions">
-            <button id="btnProcessAll" class="btn-primary" style="padding: 6px 12px; font-size: 0.8rem;" disabled>
-              <span data-i18n="btn.processAll">Process All</span>
-            </button>
-            <button id="btnDownloadAll" class="btn-secondary" style="padding: 6px 12px; font-size: 0.8rem;" disabled>
-              <span data-i18n="btn.downloadAll">Download All (ZIP)</span>
-            </button>
-            <button id="btnClearQueue" class="btn-icon" data-i18n-title="tooltip.clearQueue" title="Clear Queue">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="3 6 5 6 21 6"></polyline>
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-              </svg>
-            </button>
-          </div>
+    <section class="page-section" aria-labelledby="fileWorkspaceTitle">
+      <div class="section-heading section-heading-row">
+        <span>2</span>
+        <div>
+          <h2 id="fileWorkspaceTitle" data-i18n="file.title">New EMHX file</h2>
+          <p data-i18n="file.help">Check the selected file and follow its status here.</p>
         </div>
-
-        <div id="queueList" class="queue-list">
-          <div class="queue-empty-state">
-            <p data-i18n="queue.empty">No songs added yet. Drag and drop songs above.</p>
-          </div>
-        </div>
+        <span id="queueCounter" class="file-counter">No file</span>
       </div>
 
-      <!-- Right Panel: Visualizer & Chart Inspector -->
-      <div class="panel">
-        <div class="panel-header">
-          <h3 class="panel-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="5 3 19 12 5 21 5 3"></polygon>
-            </svg>
-            <span data-i18n="inspector.title">Live Chart Inspector & Highway</span>
-          </h3>
-          <span id="inspectingTitle" style="font-size: 0.85rem; color: var(--text-muted); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">No chart selected</span>
-        </div>
+      <div id="queueList" class="queue-list"></div>
 
-        <!-- Visualizer Top Controls -->
-        <div class="visualizer-top-bar">
-          <div id="diffTabs" class="diff-selector-tabs">
-            <button class="diff-tab active" data-diff="Expert" data-i18n="diff.expert">Expert</button>
-            <button class="diff-tab" data-diff="Hard" data-i18n="diff.hard">Hard</button>
-            <button class="diff-tab" data-diff="Medium" data-i18n="diff.medium">Medium</button>
-            <button class="diff-tab" data-diff="Easy" data-i18n="diff.easy">Easy</button>
-          </div>
+    </section>
 
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <label style="font-size: 0.75rem; color: var(--text-muted);" data-i18n="inspector.instrument">Instrument:</label>
-            <select id="instrumentSelect" style="background: #0e1320; color: #fff; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 4px 8px; font-size: 0.8rem; outline: none;">
-              <option value="Single">Lead Guitar</option>
-              <option value="DoubleBass">Bass</option>
-              <option value="DoubleRhythm">Rhythm</option>
-              <option value="Drums">Drums</option>
-              <option value="Keyboard">Keys</option>
-            </select>
-          </div>
+    <section id="inspectorPanel" class="page-section inspector-panel is-empty" aria-labelledby="inspectorPanelTitle">
+      <div class="section-heading section-heading-row">
+        <span>3</span>
+        <div>
+          <h2 id="inspectorPanelTitle" data-i18n="inspector.title">Review the result</h2>
+          <p data-i18n="inspector.help">After processing, compare the generated difficulties on the highway.</p>
         </div>
-
-        <!-- Canvas Highway -->
-        <div class="canvas-wrapper">
-          <canvas id="highwayCanvas"></canvas>
-        </div>
-
-        <!-- Playback Scrub Controls -->
-        <div class="playback-controls">
-          <button id="btnPlayPause" class="btn-icon" style="padding: 8px;">
-            <svg id="playIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-              <polygon points="5 3 19 12 5 21 5 3"></polygon>
-            </svg>
-            <svg id="pauseIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display: none;">
-              <rect x="6" y="4" width="4" height="16"></rect>
-              <rect x="14" y="4" width="4" height="16"></rect>
-            </svg>
-          </button>
-          <input type="range" id="timelineSlider" class="timeline-slider" min="0" max="100" value="0" step="0.1">
-          <span id="timeDisplay" class="time-display">0:00 / 0:00</span>
-        </div>
-
-        <!-- Stats Badges -->
-        <div class="stats-row">
-          <div class="stat-card">
-            <div class="stat-label" data-i18n="stat.totalNotes">Total Notes</div>
-            <div id="statNotes" class="stat-value">0</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label" data-i18n="stat.chords">Chords</div>
-            <div id="statChords" class="stat-value">0</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label" data-i18n="stat.bpm">BPM</div>
-            <div id="statBpm" class="stat-value">120</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label" data-i18n="stat.res">Resolution</div>
-            <div id="statRes" class="stat-value">192</div>
-          </div>
-        </div>
+        <span id="inspectingTitle" class="inspecting-title"></span>
       </div>
-    </div>
 
-    <!-- Downchart Configuration Panel -->
-    <div class="config-panel">
-      <div>
-        <h4 style="font-size: 1rem; font-weight: 700; margin-bottom: 4px;" data-i18n="config.title">Downchart Generation Rules</h4>
-        <p style="font-size: 0.85rem; color: var(--text-muted);" data-i18n="config.desc">
-          Calculated according to Moonscraper standards: Medium limits to 8th notes and 2-note chords (remaps Orange 4 → Blue 3); Easy limits to quarter notes and 1 note (remaps Blue/Orange ≥3 → Yellow 2).
-        </p>
-      </div>
-      <div class="config-options">
-        <label class="checkbox-label">
-          <input type="checkbox" id="chkForceReplace">
-          <span data-i18n="config.forceReplace">Overwrite existing lower difficulties (Force Replace)</span>
+      <div class="visualizer-top-bar">
+        <div id="diffTabs" class="diff-selector-tabs" aria-label="Difficulty">
+          <button class="diff-tab active" data-diff="Expert" data-i18n="diff.expert">Expert</button>
+          <button class="diff-tab" data-diff="Hard" data-i18n="diff.hard">Hard</button>
+          <button class="diff-tab" data-diff="Medium" data-i18n="diff.medium">Medium</button>
+          <button class="diff-tab" data-diff="Easy" data-i18n="diff.easy">Easy</button>
+        </div>
+
+        <label class="instrument-control">
+          <span data-i18n="inspector.instrument">Instrument</span>
+          <select id="instrumentSelect">
+            <option value="Single">Lead Guitar</option>
+            <option value="DoubleBass">Bass</option>
+            <option value="DoubleRhythm">Rhythm</option>
+            <option value="Drums">Drums</option>
+            <option value="Keyboard">Keys</option>
+          </select>
         </label>
       </div>
+
+      <div class="canvas-wrapper">
+        <canvas id="highwayCanvas"></canvas>
+      </div>
+
+      <div class="playback-controls">
+        <button id="btnPlayPause" class="btn-icon" type="button" aria-label="Play or pause">
+          <svg id="playIcon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+          <svg id="pauseIcon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" style="display: none;"><rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect></svg>
+        </button>
+        <input type="range" id="timelineSlider" class="timeline-slider" min="0" max="100" value="0" step="0.1" aria-label="Timeline">
+        <span id="timeDisplay" class="time-display">0:00 / 0:00</span>
+      </div>
+
+      <dl class="stats-row">
+        <div class="stat-item"><dt data-i18n="stat.totalNotes">Total notes</dt><dd id="statNotes">0</dd></div>
+        <div class="stat-item"><dt data-i18n="stat.chords">Chords</dt><dd id="statChords">0</dd></div>
+        <div class="stat-item"><dt data-i18n="stat.bpm">BPM</dt><dd id="statBpm">—</dd></div>
+        <div class="stat-item"><dt data-i18n="stat.res">Resolution</dt><dd id="statRes">—</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <dialog id="emhxHelpDialog" class="emhx-help-dialog" aria-labelledby="emhxHelpTitle">
+    <div class="help-dialog-header">
+      <div>
+        <span class="help-dialog-kicker">EMHX</span>
+        <h2 id="emhxHelpTitle" data-i18n="help.title">What does EMHX mean?</h2>
+      </div>
+      <button id="btnCloseEmhxHelp" class="help-dialog-close" type="button" aria-label="Close" data-i18n-aria-label="help.close">×</button>
     </div>
 
-    <!-- Footer -->
-    <footer class="app-footer">
-      <p data-i18n="footer.credits">
-        Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (this project).
-      </p>
-    </footer>
-  </div>
+    <p class="help-dialog-intro" data-i18n="help.intro">EMHX represents the four Clone Hero difficulties, from easiest to hardest: Easy, Medium, Hard, and eXpert. The X avoids confusion with the E used by Easy.</p>
+    <p class="help-dialog-flow" data-i18n="help.flow">The script keeps Expert as the source and generates the three lower difficulties:</p>
 
-  <!-- Application Logic Bundle -->
+    <dl class="help-difficulty-list">
+      <div>
+        <dt><span>E</span> Easy</dt>
+        <dd data-i18n="help.easy">Quarter-note spacing, single notes, Blue and Orange remapped to Yellow, and open notes remapped to Green.</dd>
+      </div>
+      <div>
+        <dt><span>M</span> Medium</dt>
+        <dd data-i18n="help.medium">Eighth-note spacing, chords limited to two notes, Orange remapped to Blue, and open notes remapped to Green.</dd>
+      </div>
+      <div>
+        <dt><span>H</span> Hard</dt>
+        <dd data-i18n="help.hard">Sixteenth-note spacing, up to three attacks per beat, and chords limited to two notes. All five frets and open notes remain available.</dd>
+      </div>
+      <div>
+        <dt><span>X</span> Expert</dt>
+        <dd data-i18n="help.expert">The original source track. The script does not alter its notes.</dd>
+      </div>
+    </dl>
+  </dialog>
+
+  <footer class="app-footer">
+    <div class="footer-inner">
+      <a class="footer-repository" href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener noreferrer">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.23c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.57-.29-5.27-1.29-5.27-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.47.11-3.05 0 0 .97-.31 3.16 1.18a10.98 10.98 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.71 5.39-5.29 5.68.42.36.79 1.07.79 2.16v3.21c0 .31.21.68.8.56A11.5 11.5 0 0 0 12 .7Z"/></svg>
+        <span data-i18n="footer.repository">Repository</span>
+      </a>
+    </div>
+  </footer>
+
   <script src="js/bundle.js"></script>
 </body>
 </html>

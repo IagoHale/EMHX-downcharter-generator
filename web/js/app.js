@@ -1,15 +1,13 @@
 /**
  * Clone Hero Chart Fix — Main Application Controller
- * Orchestrates file uploads, queue management, batch downcharting, UI events, and visualization.
+ * Orchestrates one-file processing, downcharting, UI events, and visualization.
  */
 
 import { ZipHandler } from './zip-handler.js';
 import { SngHandler } from './sng-handler.js';
 import { Rb3ConHandler } from './rb3con-handler.js';
 import { DtaParser } from './dta-parser.js';
-import { ChartParser } from './chart-parser.js';
 import { ChartVisualizer } from './visualizer.js';
-import { DownchartEngine } from './downchart-engine.js';
 import { I18n } from './i18n.js';
 
 export class AppController {
@@ -24,23 +22,26 @@ export class AppController {
     this.initI18n();
     this.initVisualizer();
     this.bindEvents();
-    this.loadDemoChart(); // Load a sample chart initially for instant preview
+    this.renderQueue();
+    this.resetInspector();
   }
 
   initElements() {
     this.dropzone = document.getElementById('dropzone');
     this.fileInput = document.getElementById('fileInput');
-    this.folderInput = document.getElementById('folderInput');
-    this.btnSelectFiles = document.getElementById('btnSelectFiles');
-    this.btnSelectFolder = document.getElementById('btnSelectFolder');
+    this.btnSelectFile = document.getElementById('btnSelectFile');
+    this.btnChangeFile = document.getElementById('btnChangeFile');
+    this.selectedFileOverlay = document.getElementById('selectedFileOverlay');
+    this.selectedFileName = document.getElementById('selectedFileName');
 
     this.queueList = document.getElementById('queueList');
     this.queueCounter = document.getElementById('queueCounter');
-    this.btnProcessAll = document.getElementById('btnProcessAll');
-    this.btnDownloadAll = document.getElementById('btnDownloadAll');
+    this.btnProcessFile = document.getElementById('btnProcessFile');
     this.btnClearQueue = document.getElementById('btnClearQueue');
+    this.conversionProgress = document.getElementById('conversionProgress');
 
     this.highwayCanvas = document.getElementById('highwayCanvas');
+    this.inspectorPanel = document.getElementById('inspectorPanel');
     this.inspectingTitle = document.getElementById('inspectingTitle');
     this.diffTabs = document.getElementById('diffTabs');
     this.instrumentSelect = document.getElementById('instrumentSelect');
@@ -57,6 +58,10 @@ export class AppController {
     this.statRes = document.getElementById('statRes');
 
     this.chkForceReplace = document.getElementById('chkForceReplace');
+
+    this.btnEmhxHelp = document.getElementById('btnEmhxHelp');
+    this.btnCloseEmhxHelp = document.getElementById('btnCloseEmhxHelp');
+    this.emhxHelpDialog = document.getElementById('emhxHelpDialog');
   }
 
   initI18n() {
@@ -64,10 +69,13 @@ export class AppController {
     I18n.onLanguageChange = () => {
       this.renderQueue();
       if (this.activeItem && this.activeItem.processedData) {
-        this.inspectItem(this.activeItem);
+        const songInfo = this.activeItem.processedData.songInfo;
+        this.updateInstrumentSelectOptions(songInfo.stats.instrumentsFound || ['Single']);
+        this.updateStatsDisplay(songInfo, `${this.currentDifficulty}${this.currentInstrument}`);
       } else {
         this.updateInstrumentSelectOptions();
       }
+      this.updatePlaybackAvailability();
       this.visualizer.draw();
     };
 
@@ -81,22 +89,41 @@ export class AppController {
   initVisualizer() {
     this.visualizer = new ChartVisualizer(this.highwayCanvas);
     this.visualizer.onTimeUpdate = (timeSec) => {
-      const maxDur = this.visualizer.parsedChart?.stats?.totalDurationSeconds || 1;
-      this.timelineSlider.value = (timeSec / maxDur) * 100;
-      this.timeDisplay.textContent = `${this.formatTime(timeSec)} / ${this.formatTime(maxDur)}`;
+      this.updatePlaybackDisplay(timeSec);
     };
+    this.visualizer.onDurationChange = () => this.updatePlaybackDisplay();
+    this.visualizer.onPlaybackStateChange = () => this.updatePlayPauseIcon();
   }
 
   bindEvents() {
+    this.btnEmhxHelp.addEventListener('click', () => {
+      this.emhxHelpDialog.showModal();
+    });
+
+    this.btnCloseEmhxHelp.addEventListener('click', () => {
+      this.emhxHelpDialog.close();
+    });
+
+    this.emhxHelpDialog.addEventListener('click', (event) => {
+      if (event.target === this.emhxHelpDialog) this.emhxHelpDialog.close();
+    });
+
+    this.emhxHelpDialog.addEventListener('close', () => {
+      this.btnEmhxHelp.focus();
+    });
+
     // Dropzone Click
-    this.btnSelectFiles.addEventListener('click', (e) => {
+    this.btnSelectFile.addEventListener('click', (e) => {
       e.stopPropagation();
       this.fileInput.click();
     });
 
-    this.btnSelectFolder.addEventListener('click', (e) => {
+    this.selectedFileOverlay.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.folderInput.click();
+    });
+
+    this.btnChangeFile.addEventListener('click', () => {
+      this.fileInput.click();
     });
 
     this.dropzone.addEventListener('click', () => {
@@ -107,11 +134,6 @@ export class AppController {
     this.fileInput.addEventListener('change', (e) => {
       this.handleFileList(e.target.files);
       this.fileInput.value = '';
-    });
-
-    this.folderInput.addEventListener('change', (e) => {
-      this.handleFileList(e.target.files);
-      this.folderInput.value = '';
     });
 
     // Drag & Drop
@@ -141,9 +163,8 @@ export class AppController {
     window.addEventListener('dragover', (e) => e.preventDefault());
     window.addEventListener('drop', (e) => e.preventDefault());
 
-    // Queue Action Buttons
-    this.btnProcessAll.addEventListener('click', () => this.processAllQueue());
-    this.btnDownloadAll.addEventListener('click', () => this.downloadAllProcessed());
+    // Current file actions
+    this.btnProcessFile.addEventListener('click', () => this.processCurrentFile());
     this.btnClearQueue.addEventListener('click', () => this.clearQueue());
 
     // Difficulty Tabs
@@ -169,10 +190,10 @@ export class AppController {
     });
 
     this.timelineSlider.addEventListener('input', (e) => {
-      const maxDur = this.visualizer.parsedChart?.stats?.totalDurationSeconds || 1;
+      const maxDur = this.visualizer.getDuration();
       const targetSec = (parseFloat(e.target.value) / 100) * maxDur;
       this.visualizer.seek(targetSec);
-      this.timeDisplay.textContent = `${this.formatTime(targetSec)} / ${this.formatTime(maxDur)}`;
+      this.updatePlaybackDisplay(targetSec);
     });
   }
 
@@ -186,9 +207,24 @@ export class AppController {
     }
   }
 
+  updatePlaybackDisplay(timeSec = this.visualizer.currentTime) {
+    const maxDur = this.visualizer.getDuration();
+    this.timelineSlider.value = maxDur > 0 ? (timeSec / maxDur) * 100 : 0;
+    this.timeDisplay.textContent = `${this.formatTime(timeSec)} / ${this.formatTime(maxDur)}`;
+  }
+
+  updatePlaybackAvailability() {
+    const label = I18n.t(this.visualizer.hasAudio()
+      ? 'inspector.playWithAudio'
+      : 'inspector.playChartOnly');
+    this.btnPlayPause.title = label;
+    this.btnPlayPause.setAttribute('aria-label', label);
+  }
+
   handleFileList(fileList) {
     if (!fileList || fileList.length === 0) return;
 
+    let nextItem = null;
     for (const file of fileList) {
       const name = file.name;
       const lower = name.toLowerCase();
@@ -205,7 +241,7 @@ export class AppController {
         lower.endsWith('.live') ||
         lower.endsWith('.pirs')
       ) {
-        const item = {
+        nextItem = {
           id: `song_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
           file,
           name,
@@ -214,41 +250,51 @@ export class AppController {
           errorMsg: null,
           processedData: null
         };
-        this.queue.push(item);
+        break;
       }
     }
 
-    this.renderQueue();
-    this.btnProcessAll.disabled = this.queue.length === 0;
+    if (!nextItem) return;
 
-    // Auto-process if only 1 item added and queue was empty
-    if (this.queue.length === 1 && this.queue[0].status === 'pending') {
-      this.processQueueItem(this.queue[0]);
-    }
+    // The product intentionally supports one song at a time. A new selection
+    // replaces the previous file instead of accumulating a batch queue.
+    this.queue = [nextItem];
+    this.activeItem = null;
+    this.resetInspector();
+    this.inspectingTitle.textContent = nextItem.name;
+
+    this.renderQueue();
+    this.btnProcessFile.disabled = false;
   }
 
   renderQueue() {
     const count = this.queue.length;
-    const countKey = count === 1 ? 'queue.songsCount' : 'queue.songsCountPlural';
-    this.queueCounter.textContent = I18n.t(countKey, { n: count });
+    this.queueCounter.textContent = I18n.t(count === 1 ? 'file.oneFile' : 'file.noFile');
 
     if (this.queue.length === 0) {
-      this.queueList.innerHTML = `
-        <div class="queue-empty-state">
-          <p>${I18n.t('queue.empty')}</p>
-        </div>
-      `;
-      this.btnProcessAll.disabled = true;
-      this.btnDownloadAll.disabled = true;
+      this.queueList.innerHTML = '';
+      this.btnProcessFile.disabled = true;
+      this.btnClearQueue.disabled = true;
+      this.conversionProgress.hidden = true;
+      this.selectedFileOverlay.hidden = true;
+      this.dropzone.classList.remove('has-file');
+      this.dropzone.classList.remove('is-processing');
       return;
     }
 
-    const hasDone = this.queue.some(i => i.status === 'done');
-    this.btnDownloadAll.disabled = !hasDone;
+    const currentItem = this.queue[0];
+    this.btnProcessFile.disabled = currentItem.status === 'processing' || currentItem.status === 'done';
+    this.btnClearQueue.disabled = currentItem.status === 'processing';
+    this.conversionProgress.hidden = currentItem.status !== 'processing';
+    this.selectedFileName.textContent = currentItem.name;
+    this.selectedFileOverlay.hidden = false;
+    this.dropzone.classList.add('has-file');
+    this.dropzone.classList.toggle('is-processing', currentItem.status === 'processing');
 
     this.queueList.innerHTML = this.queue.map(item => {
       const isActive = this.activeItem && this.activeItem.id === item.id;
       const sizeStr = this.formatFileSize(item.size);
+      const safeName = this.escapeHtml(item.name);
 
       let statusBadge = `<span class="status-badge pending">${I18n.t('status.pending')}</span>`;
       if (item.status === 'processing') {
@@ -256,13 +302,13 @@ export class AppController {
       } else if (item.status === 'done') {
         statusBadge = `<span class="status-badge done">${I18n.t('status.done')}</span>`;
       } else if (item.status === 'error') {
-        statusBadge = `<span class="status-badge error">${I18n.t('status.error', { msg: item.errorMsg || 'Failed' })}</span>`;
+        statusBadge = `<span class="status-badge error">${I18n.t('status.error', { msg: this.escapeHtml(item.errorMsg || 'Failed') })}</span>`;
       }
 
       return `
         <div class="queue-item ${isActive ? 'active' : ''}" data-id="${item.id}">
           <div class="queue-item-info">
-            <div class="queue-item-title" title="${item.name}">${item.name}</div>
+            <div class="queue-item-title" title="${safeName}">${safeName}</div>
             <div class="queue-item-meta">
               <span>${sizeStr}</span>
               <span>•</span>
@@ -271,26 +317,22 @@ export class AppController {
           </div>
           <div class="queue-actions">
             ${item.status === 'done' ? `
-              <button class="btn-icon btn-inspect" data-id="${item.id}" title="${I18n.t('tooltip.inspect')}">
+              <button class="btn-secondary btn-inspect" data-id="${item.id}">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
+                <span>${I18n.t('btn.inspect')}</span>
               </button>
-              <button class="btn-icon btn-download" data-id="${item.id}" title="${I18n.t('tooltip.download')}">
+              <button class="btn-primary btn-download" data-id="${item.id}">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                   <polyline points="7 10 12 15 17 10"></polyline>
                   <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
+                <span>${I18n.t('btn.download')}</span>
               </button>
             ` : ''}
-            <button class="btn-icon btn-remove" data-id="${item.id}" title="${I18n.t('tooltip.remove')}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
           </div>
         </div>
       `;
@@ -299,7 +341,7 @@ export class AppController {
     // Attach Item Click Handlers
     this.queueList.querySelectorAll('.queue-item').forEach(el => {
       el.addEventListener('click', (e) => {
-        if (e.target.closest('.btn-icon')) return;
+        if (e.target.closest('button')) return;
         const id = el.dataset.id;
         const item = this.queue.find(i => i.id === id);
         if (item && item.processedData) {
@@ -328,14 +370,6 @@ export class AppController {
       });
     });
 
-    this.queueList.querySelectorAll('.btn-remove').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const id = btn.dataset.id;
-        this.queue = this.queue.filter(i => i.id !== id);
-        this.renderQueue();
-      });
-    });
   }
 
   async processQueueItem(item) {
@@ -366,10 +400,13 @@ export class AppController {
         result = await ZipHandler.processSingleFile(item.file, options);
       }
 
+      if (this.queue[0]?.id !== item.id) return;
+
       item.status = 'done';
       item.processedData = result;
       this.inspectItem(item);
     } catch (err) {
+      if (this.queue[0]?.id !== item.id) return;
       console.error(`Error processing ${item.name}:`, err);
       item.status = 'error';
       item.errorMsg = err.message || 'Processing failed';
@@ -378,11 +415,10 @@ export class AppController {
     this.renderQueue();
   }
 
-  async processAllQueue() {
-    const pendingItems = this.queue.filter(i => i.status === 'pending');
-    for (const item of pendingItems) {
-      await this.processQueueItem(item);
-    }
+  async processCurrentFile() {
+    const item = this.queue[0];
+    if (!item || item.status === 'processing' || item.status === 'done') return;
+    await this.processQueueItem(item);
   }
 
   updateInstrumentSelectOptions(instruments = null) {
@@ -402,6 +438,7 @@ export class AppController {
 
   inspectItem(item) {
     this.activeItem = item;
+    this.setInspectorEnabled(true);
     const songInfo = item.processedData.songInfo;
     const songName = songInfo.song.name || item.name;
     const artist = songInfo.song.artist || 'Unknown';
@@ -414,6 +451,9 @@ export class AppController {
     // Load chart into visualizer
     const targetSection = `${this.currentDifficulty}${this.currentInstrument}`;
     this.visualizer.loadChart(songInfo, targetSection);
+    this.visualizer.loadAudio(item.processedData.audioBlob);
+    this.updatePlaybackAvailability();
+    this.updatePlaybackDisplay(0);
 
     this.updateStatsDisplay(songInfo, targetSection);
     this.renderQueue();
@@ -464,94 +504,45 @@ export class AppController {
     URL.revokeObjectURL(url);
   }
 
-  async downloadAllProcessed() {
-    const doneItems = this.queue.filter(i => i.status === 'done' && i.processedData);
-    if (doneItems.length === 0) return;
-
-    if (doneItems.length === 1) {
-      this.downloadItem(doneItems[0]);
-      return;
-    }
-
-    // Bundle all into a single master ZIP
-    const JSZip = window.JSZip;
-    const masterZip = new JSZip();
-
-    for (const item of doneItems) {
-      if (item.processedData.isChartOnly) {
-        masterZip.file(item.name, item.processedData.chartText);
-      } else if (item.name.toLowerCase().endsWith('.sng')) {
-        masterZip.file(item.name.replace(/\.sng$/i, '_fixed.sng'), item.processedData.outputBlob);
-      } else if (item.processedData.outputName) {
-        masterZip.file(item.processedData.outputName, item.processedData.outputBlob);
-      } else {
-        masterZip.file(item.name.replace(/\.zip$/i, '_fixed.zip'), item.processedData.outputBlob);
-      }
-    }
-
-    const masterBlob = await masterZip.generateAsync({ type: 'blob' });
-    const url = URL.createObjectURL(masterBlob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'CloneHero_Fixed_Songs_Batch.zip';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }
-
   clearQueue() {
     this.queue = [];
     this.activeItem = null;
+    this.visualizer.pause();
+    this.updatePlayPauseIcon();
     this.renderQueue();
+    this.resetInspector();
   }
 
-  loadDemoChart() {
-    // Generate an exciting demo chart to showcase the visualizer right away!
-    const res = 192;
-    let demoChart = `[Song]
-{
-  Name = "Through the Fire and Flames (Demo Sample)"
-  Artist = "DragonForce"
-  Charter = "Clone Hero Tools"
-  Resolution = ${res}
-  Offset = 0
-  Player2 = bass
-  Difficulty = 0
-  PreviewStart = 0
-  PreviewEnd = 0
-  Genre = "power metal"
-  MediaType = "cd"
-}
-[SyncTrack]
-{
-  0 = TS 4
-  0 = B 200000
-}
-[Events]
-{
-  0 = E "section Intro"
-}
-[ExpertSingle]
-{
-`;
-    // Create an intense galloping intro with chords, tap notes, and hopos
-    for (let i = 0; i < 64; i++) {
-      const tick = i * 48; // 16th notes at 200 BPM
-      const lane = i % 5;
-      demoChart += `  ${tick} = N ${lane} 0\n`;
-      if (i % 8 === 0) {
-        demoChart += `  ${tick} = N ${(lane + 1) % 5} 0\n`; // Chord
-      }
-    }
-    demoChart += `}\n`;
+  resetInspector() {
+    this.visualizer.pause();
+    this.visualizer.clearAudio();
+    this.visualizer.parsedChart = null;
+    this.visualizer.currentSectionKey = null;
+    this.visualizer.currentTime = 0;
+    this.inspectingTitle.textContent = '';
+    this.timelineSlider.value = 0;
+    this.timeDisplay.textContent = '0:00 / 0:00';
+    this.statNotes.textContent = '0';
+    this.statChords.textContent = '0';
+    this.statBpm.textContent = '—';
+    this.statRes.textContent = '—';
+    this.updateInstrumentSelectOptions(['Single']);
+    this.updatePlaybackAvailability();
+    this.setInspectorEnabled(false);
+    this.visualizer.draw();
+  }
 
-    // Process downchart
-    const result = DownchartEngine.processChart(demoChart);
-    const fullChart = ChartParser.parse(result.chartText);
-    this.visualizer.loadChart(fullChart, 'ExpertSingle');
-    this.inspectingTitle.textContent = 'DragonForce - Demo Sample';
-    this.updateStatsDisplay(fullChart, 'ExpertSingle');
+  setInspectorEnabled(enabled) {
+    this.inspectorPanel.classList.toggle('is-empty', !enabled);
+    this.diffTabs.querySelectorAll('.diff-tab').forEach(tab => {
+      tab.disabled = !enabled;
+    });
+    this.instrumentSelect.disabled = !enabled;
+    this.btnPlayPause.disabled = !enabled;
+    this.timelineSlider.disabled = !enabled;
+    if (enabled) {
+      requestAnimationFrame(() => this.visualizer.resize());
+    }
   }
 
   formatTime(sec) {
@@ -564,6 +555,15 @@ export class AppController {
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  escapeHtml(value) {
+    return String(value)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#039;');
   }
 }
 

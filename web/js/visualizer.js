@@ -6,7 +6,7 @@
 import { I18n } from './i18n.js';
 
 export class ChartVisualizer {
-  constructor(canvas, options = {}) {
+  constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.parsedChart = null;
@@ -17,34 +17,48 @@ export class ChartVisualizer {
     this.noteSpeed = 600; // pixels per second on highway
     this.lastFrameTime = 0;
     this.animationFrameId = null;
+    this.audio = null;
+    this.audioUrl = null;
 
     // Fret Colors (Clone Hero Standard Neon Palette)
     this.fretColors = {
-      0: { base: '#00e676', glow: 'rgba(0, 230, 118, 0.4)', text: 'Green' },
-      1: { base: '#ff1744', glow: 'rgba(255, 23, 68, 0.4)', text: 'Red' },
-      2: { base: '#ffea00', glow: 'rgba(255, 234, 0, 0.4)', text: 'Yellow' },
-      3: { base: '#2979ff', glow: 'rgba(41, 121, 255, 0.4)', text: 'Blue' },
-      4: { base: '#ff9100', glow: 'rgba(255, 145, 0, 0.4)', text: 'Orange' },
-      7: { base: '#e040fb', glow: 'rgba(224, 64, 251, 0.4)', text: 'Open' }
+      0: { base: '#00e676', glow: 'rgba(0, 230, 118, 0.4)' },
+      1: { base: '#ff1744', glow: 'rgba(255, 23, 68, 0.4)' },
+      2: { base: '#ffea00', glow: 'rgba(255, 234, 0, 0.4)' },
+      3: { base: '#2979ff', glow: 'rgba(41, 121, 255, 0.4)' },
+      4: { base: '#ff9100', glow: 'rgba(255, 145, 0, 0.4)' },
+      7: { base: '#e040fb', glow: 'rgba(224, 64, 251, 0.4)' }
     };
 
     this._setupResize();
   }
 
   _setupResize() {
-    const resize = () => {
-      const rect = this.canvas.getBoundingClientRect();
-      this.canvas.width = rect.width * (window.devicePixelRatio || 1);
-      this.canvas.height = rect.height * (window.devicePixelRatio || 1);
-      this.ctx.scale(window.devicePixelRatio || 1, window.devicePixelRatio || 1);
-      this.draw();
-    };
+    window.addEventListener('resize', () => this.resize());
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas);
+    }
+    setTimeout(() => this.resize(), 50);
+  }
 
-    window.addEventListener('resize', resize);
-    setTimeout(resize, 50);
+  resize() {
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    const pixelRatio = window.devicePixelRatio || 1;
+    const targetWidth = Math.round(rect.width * pixelRatio);
+    const targetHeight = Math.round(rect.height * pixelRatio);
+    if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) {
+      this.canvas.width = targetWidth;
+      this.canvas.height = targetHeight;
+      this.ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    }
+    this.draw();
   }
 
   loadChart(parsedChart, preferredSection = null) {
+    this.pause();
     this.parsedChart = parsedChart;
     this.currentTime = 0;
     this.isPlaying = false;
@@ -61,6 +75,59 @@ export class ChartVisualizer {
     this.draw();
   }
 
+  loadAudio(audioBlob) {
+    this.clearAudio();
+    if (!audioBlob) return;
+
+    this.audioUrl = URL.createObjectURL(audioBlob);
+    this.audio = new Audio(this.audioUrl);
+    this.audio.preload = 'metadata';
+    this.audio.addEventListener('loadedmetadata', () => {
+      this.seek(this.currentTime);
+      if (this.onDurationChange) this.onDurationChange(this.getDuration());
+    });
+    this.audio.addEventListener('timeupdate', () => {
+      if (!this.isPlaying) return;
+      this.currentTime = this.audio.currentTime;
+      this.draw();
+      if (this.onTimeUpdate) this.onTimeUpdate(this.currentTime);
+    });
+    this.audio.addEventListener('ended', () => {
+      this.isPlaying = false;
+      this.currentTime = this.getDuration();
+      if (this.animationFrameId) {
+        cancelAnimationFrame(this.animationFrameId);
+        this.animationFrameId = null;
+      }
+      this.draw();
+      if (this.onTimeUpdate) this.onTimeUpdate(this.currentTime);
+      if (this.onPlaybackStateChange) this.onPlaybackStateChange(false);
+    });
+    this.audio.load();
+  }
+
+  clearAudio() {
+    if (this.audio) {
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio = null;
+    }
+    if (this.audioUrl) {
+      URL.revokeObjectURL(this.audioUrl);
+      this.audioUrl = null;
+    }
+  }
+
+  hasAudio() {
+    return Boolean(this.audio);
+  }
+
+  getDuration() {
+    const audioDuration = this.audio?.duration;
+    if (Number.isFinite(audioDuration) && audioDuration > 0) return audioDuration;
+    return this.parsedChart?.stats?.totalDurationSeconds || 1;
+  }
+
   setSection(sectionKey) {
     if (this.parsedChart && this.parsedChart.sections[sectionKey]) {
       this.currentSectionKey = sectionKey;
@@ -69,37 +136,51 @@ export class ChartVisualizer {
   }
 
   seek(seconds) {
-    this.currentTime = Math.max(0, seconds);
+    this.currentTime = Math.min(this.getDuration(), Math.max(0, seconds));
+    if (this.audio) {
+      try {
+        this.audio.currentTime = this.currentTime;
+      } catch {}
+    }
     this.draw();
   }
 
   play() {
     if (this.isPlaying) return;
+    if (this.currentTime >= this.getDuration()) this.seek(0);
     this.isPlaying = true;
     this.lastFrameTime = performance.now();
+    if (this.audio) {
+      this.audio.currentTime = this.currentTime;
+      const playPromise = this.audio.play();
+      if (playPromise) {
+        playPromise.catch(() => {
+          this.pause();
+        });
+      }
+    }
+    if (this.onPlaybackStateChange) this.onPlaybackStateChange(true);
     this._loop();
   }
 
   pause() {
     this.isPlaying = false;
+    if (this.audio) {
+      if (Number.isFinite(this.audio.currentTime)) {
+        this.currentTime = this.audio.currentTime;
+      }
+      this.audio.pause();
+    }
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
     }
+    if (this.onPlaybackStateChange) this.onPlaybackStateChange(false);
   }
 
   togglePlay() {
     if (this.isPlaying) this.pause();
     else this.play();
-  }
-
-  setPlaybackSpeed(speed) {
-    this.playbackSpeed = speed;
-  }
-
-  setNoteSpeed(speed) {
-    this.noteSpeed = speed;
-    this.draw();
   }
 
   _loop() {
@@ -109,11 +190,13 @@ export class ChartVisualizer {
     const dt = (now - this.lastFrameTime) / 1000;
     this.lastFrameTime = now;
 
-    this.currentTime += dt * this.playbackSpeed;
-
-    const maxDuration = this.parsedChart?.stats?.totalDurationSeconds || 300;
-    if (this.currentTime > maxDuration + 2) {
-      this.currentTime = 0;
+    if (this.audio) {
+      this.currentTime = this.audio.currentTime;
+    } else {
+      this.currentTime += dt * this.playbackSpeed;
+      if (this.currentTime > this.getDuration() + 2) {
+        this.currentTime = 0;
+      }
     }
 
     this.draw();
@@ -148,16 +231,24 @@ export class ChartVisualizer {
     const section = this.parsedChart.sections[this.currentSectionKey];
     if (!section) return;
 
-    // Highway Geometry
-    const hitLineY = height - 90;
-    const highwayWidth = Math.min(width * 0.85, 460);
-    const highwayLeft = (width - highwayWidth) / 2;
+    // Rotate the traditional vertical highway 90 degrees so time travels
+    // horizontally from right to left while the five fret lanes stack vertically.
+    const logicalWidth = height;
+    const logicalHeight = width;
+    const hitLineY = logicalHeight - 90;
+    const highwayWidth = Math.max(240, logicalWidth - 48);
+    const highwayLeft = (logicalWidth - highwayWidth) / 2;
     const laneWidth = highwayWidth / 5;
 
-    this._drawHighwayLanes(ctx, highwayLeft, highwayWidth, laneWidth, height, hitLineY);
-    this._drawBeats(ctx, highwayLeft, highwayWidth, hitLineY, height);
-    this._drawNotes(ctx, section, highwayLeft, laneWidth, hitLineY, height);
+    ctx.save();
+    ctx.translate(width, 0);
+    ctx.rotate(Math.PI / 2);
+    this._drawHighwayLanes(ctx, highwayLeft, highwayWidth, laneWidth, logicalHeight, hitLineY);
+    this._drawBeats(ctx, highwayLeft, highwayWidth, hitLineY, logicalHeight);
+    this._drawNotes(ctx, section, highwayLeft, laneWidth, hitLineY, logicalHeight);
     this._drawHitBar(ctx, highwayLeft, highwayWidth, laneWidth, hitLineY);
+    this._drawHitEffects(ctx, section, highwayLeft, laneWidth, hitLineY);
+    ctx.restore();
   }
 
   _drawEmptyState(ctx, width, height) {
@@ -246,6 +337,11 @@ export class ChartVisualizer {
     });
 
     ctx.save();
+    // Notes and sustain tails stop at the hit line. The impact animation is
+    // drawn later, outside this clip, so the gem looks consumed on contact.
+    ctx.beginPath();
+    ctx.rect(left, 0, laneWidth * 5, hitLineY);
+    ctx.clip();
 
     // 1. Draw Sustains
     for (const note of visibleNotes) {
@@ -303,15 +399,6 @@ export class ChartVisualizer {
         ctx.rect(left + 8, y - 8, (laneWidth * 5) - 16, 16);
       }
       ctx.fill();
-
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') {
-        ctx.roundRect(left + 16, y - 3, (laneWidth * 5) - 32, 6, 3);
-      } else {
-        ctx.rect(left + 16, y - 3, (laneWidth * 5) - 32, 6);
-      }
-      ctx.fill();
       ctx.restore();
       return;
     }
@@ -324,25 +411,98 @@ export class ChartVisualizer {
     ctx.shadowColor = colorInfo.base;
     ctx.shadowBlur = 14;
 
-    // Outer colored ring
+    // Solid colored gem. The target sockets remain hollow, so moving notes
+    // stay visually distinct even without the former black and white center.
     ctx.fillStyle = colorInfo.base;
     ctx.beginPath();
     ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Inner dark circle
+    ctx.restore();
+  }
+
+  _drawHitEffects(ctx, section, left, laneWidth, hitLineY) {
+    if (!this.isPlaying) return;
+
+    const effectDuration = 0.22;
+    const notes = section.notes || [];
+
+    for (const note of notes) {
+      const elapsed = this.currentTime - note.timeSeconds;
+      if (elapsed < 0 || elapsed > effectDuration) continue;
+
+      const progress = elapsed / effectDuration;
+      if (note.lane === 7) {
+        this._drawOpenHitEffect(ctx, left, laneWidth, hitLineY, progress);
+      } else if (note.lane >= 0 && note.lane < 5) {
+        this._drawLaneHitEffect(ctx, note, left, laneWidth, hitLineY, progress);
+      }
+    }
+  }
+
+  _drawLaneHitEffect(ctx, note, left, laneWidth, hitLineY, progress) {
+    const color = this.fretColors[note.lane].base;
+    const x = left + note.lane * laneWidth + laneWidth / 2;
+    const targetRadius = Math.min(laneWidth * 0.38, 22);
+    const fade = 1 - progress;
+    const expansion = 1 - Math.pow(1 - progress, 3);
+    const seedAngle = (((note.tick || 0) + note.lane * 47) % 360) * (Math.PI / 180);
+
+    ctx.save();
+
+    // A brief target flash makes the fret look pressed at the hit line.
+    ctx.globalAlpha = 0.42 * fade;
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 12 * fade;
+    ctx.beginPath();
+    ctx.arc(x, hitLineY, targetRadius * (0.72 + expansion * 0.18), 0, Math.PI * 2);
+    ctx.fill();
+
+    // The expanding ring reads as impact without covering nearby notes.
+    ctx.globalAlpha = 0.9 * fade;
+    ctx.shadowBlur = 6 * fade;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5 + 3 * fade;
+    ctx.beginPath();
+    ctx.arc(x, hitLineY, targetRadius * (1 + expansion * 1.05), 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Four deterministic sparks avoid visual jitter between animation frames.
+    ctx.globalAlpha = 0.85 * fade;
+    ctx.fillStyle = color;
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#11141c';
-    ctx.beginPath();
-    ctx.arc(x, y, radius * 0.65, 0, Math.PI * 2);
-    ctx.fill();
+    for (let index = 0; index < 4; index++) {
+      const angle = seedAngle + index * (Math.PI / 2);
+      const distance = targetRadius * (0.85 + expansion * 1.55);
+      const sparkX = x + Math.cos(angle) * distance;
+      const sparkY = hitLineY + Math.sin(angle) * distance;
+      ctx.beginPath();
+      ctx.arc(sparkX, sparkY, Math.max(0.8, 2.6 * fade), 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Center jewel highlight
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(x, y - radius * 0.2, radius * 0.3, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.restore();
+  }
 
+  _drawOpenHitEffect(ctx, left, laneWidth, hitLineY, progress) {
+    const color = this.fretColors[7].base;
+    const fade = 1 - progress;
+    const expansion = 1 - Math.pow(1 - progress, 3);
+    const width = laneWidth * 5 - 16;
+    const height = 12 + expansion * 18;
+
+    ctx.save();
+    ctx.globalAlpha = 0.42 * fade;
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 14 * fade;
+    ctx.fillRect(left + 8, hitLineY - height / 2, width, height);
+
+    ctx.globalAlpha = 0.85 * fade;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5 + 2.5 * fade;
+    ctx.strokeRect(left + 8 - expansion * 5, hitLineY - height / 2, width + expansion * 10, height);
     ctx.restore();
   }
 

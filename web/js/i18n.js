@@ -1,152 +1,148 @@
 /**
- * Clone Hero Chart Fix — Internationalization (i18n) Engine
+ * EMHX Downcharter — Internationalization (i18n) Engine
  * Supports English (en - default) and Brazilian Portuguese (pt-br).
  */
 
 export const translations = {
   en: {
-    // Hero
-    'hero.tagline': 'Turn <span>Expert-Only Charts</span> into Full EMHX',
-    'hero.sub': 'Automatic Moonscraper-accurate downcharting from Expert to Hard, Medium, and Easy. Runs 100% locally in your browser with zero server uploads.',
-    'pill.formats': '.chart, .sng, .mid, .rb3con & .zip Support',
-    'pill.privacy': '100% Client-Side & Private',
-    'pill.engine': 'Moonscraper Downchart Algorithm',
+    'header.local': 'Local processing · no uploads',
+    'help.open': 'About EMHX',
+    'help.close': 'Close',
+    'help.title': 'What does EMHX mean?',
+    'help.intro': 'EMHX represents the four Clone Hero difficulties, from easiest to hardest: Easy, Medium, Hard, and eXpert. The X avoids confusion with the E used by Easy.',
+    'help.flow': 'The script keeps Expert as the source and generates the three lower difficulties:',
+    'help.easy': 'Quarter-note spacing, single notes, Blue and Orange remapped to Yellow, and open notes remapped to Green.',
+    'help.medium': 'Eighth-note spacing, chords limited to two notes, Orange remapped to Blue, and open notes remapped to Green.',
+    'help.hard': 'Sixteenth-note spacing, up to three attacks per beat, and chords limited to two notes. All five frets and open notes remain available.',
+    'help.expert': 'The original source track. The script does not alter its notes.',
+    'hero.taglineLead': 'Turn <span>Expert-Only Charts</span> into Full',
+    'hero.sub': 'Choose an Expert-only song file. The tool generates Hard, Medium, and Easy, then lets you review and download the result.',
+    'hero.formats': 'Supports .chart, .sng, .mid, .rb3con, .con and .zip',
 
-    // Dropzone
-    'dropzone.title': 'Drag & Drop Songs Here',
-    'dropzone.subtitle': 'Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> song packages, or select a folder',
-    'btn.selectFiles': 'Select Files (.zip, .sng, .rb3con, .chart, .mid)',
-    'btn.selectFolder': 'Select Song Folder',
+    'dropzone.title': 'Choose a song file',
+    'dropzone.help': 'Drag one file here or select it from your computer.',
+    'dropzone.action': 'Drop your file here',
+    'dropzone.subtitle': '.chart, .sng, .mid, .rb3con, .con or .zip',
+    'btn.selectFile': 'Select file',
 
-    // Queue Panel
-    'queue.title': 'Songs Queue',
-    'queue.songsCount': '{n} song',
-    'queue.songsCountPlural': '{n} songs',
-    'queue.empty': 'No songs added yet. Drag and drop songs above.',
-    'btn.processAll': 'Process All',
-    'btn.downloadAll': 'Download All (ZIP)',
-    'tooltip.clearQueue': 'Clear Queue',
-    'tooltip.inspect': 'Inspect & Preview in Highway',
-    'tooltip.download': 'Download Fixed File',
-    'tooltip.remove': 'Remove',
+    'file.title': 'New EMHX file',
+    'file.help': 'Check the selected file and follow its status here.',
+    'file.selected': 'Selected file',
+    'file.noFile': 'No file',
+    'file.oneFile': '1 file',
+    'btn.generateFile': 'Generate file',
+    'btn.changeFile': 'Choose another file',
+    'btn.clearFile': 'Remove file',
+    'btn.inspect': 'Review',
+    'btn.download': 'Download',
+    'tooltip.clearFile': 'Remove file',
 
-    // Status Badges
     'status.pending': 'Pending',
-    'status.processing': 'Processing...',
-    'status.done': '✓ Fixed (EMHX)',
+    'status.processing': 'Processing…',
+    'status.converting': 'Generating the EMHX file. This may take a few minutes.',
+    'status.done': 'Ready to download',
     'status.error': 'Error: {msg}',
 
-    // Inspector
-    'inspector.title': 'Live Chart Inspector & Highway',
-    'inspector.noChart': 'No chart selected',
-    'inspector.instrument': 'Instrument:',
-    'inspector.demoTitle': 'Through the Fire and Flames (Demo Sample)',
-    'inspector.emptyHighway': 'Load or drop a .chart / .sng / .mid / .zip file to inspect',
+    'inspector.title': 'Review the result',
+    'inspector.help': 'After processing, compare the generated difficulties on the highway.',
+    'inspector.instrument': 'Instrument',
+    'inspector.emptyHighway': 'Your processed chart will appear here',
+    'inspector.playWithAudio': 'Play or pause synchronized audio',
+    'inspector.playChartOnly': 'Play or pause chart preview (no audio in this file)',
 
-    // Difficulties
     'diff.expert': 'Expert',
     'diff.hard': 'Hard',
     'diff.medium': 'Medium',
     'diff.easy': 'Easy',
 
-    // Instruments
     'inst.Single': 'Lead Guitar',
     'inst.DoubleBass': 'Bass',
     'inst.DoubleRhythm': 'Rhythm',
     'inst.Drums': 'Drums',
     'inst.Keyboard': 'Keys',
 
-    // Stats
-    'stat.totalNotes': 'Total Notes',
+    'stat.totalNotes': 'Total notes',
     'stat.chords': 'Chords',
     'stat.bpm': 'BPM',
     'stat.res': 'Resolution',
 
-    // Config Panel
-    'config.title': 'Downchart Generation Rules',
-    'config.desc': 'Calculated according to Moonscraper standards: Medium limits to 8th notes and 2-note chords (remaps Orange 4 → Blue 3); Easy limits to quarter notes and 1 note (remaps Blue/Orange ≥3 → Yellow 2).',
-    'config.forceReplace': 'Overwrite existing lower difficulties (Force Replace)',
+    'config.forceReplace': 'Overwrite existing lower difficulties',
 
-    // Footer
-    'footer.credits': 'Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener">IagoHale/EMHX-downcharter-generator</a> (this project).'
+    'footer.repository': 'Repository',
   },
 
   'pt-br': {
-    // Hero
-    'hero.tagline': 'Converta <span>Charts Só-Expert</span> em EMHX Completo',
-    'hero.sub': 'Downcharting automático idêntico ao Moonscraper de Expert para Hard, Medium e Easy. Executa 100% no seu navegador com zero uploads.',
-    'pill.formats': 'Suporte a .chart, .sng, .mid, .rb3con e .zip',
-    'pill.privacy': '100% No Navegador & Privado',
-    'pill.engine': 'Algoritmo de Downchart Moonscraper',
+    'header.local': 'Processamento local · sem uploads',
+    'help.open': 'Sobre EMHX',
+    'help.close': 'Fechar',
+    'help.title': 'O que significa EMHX?',
+    'help.intro': 'EMHX representa as quatro dificuldades do Clone Hero, da mais fácil para a mais difícil: Easy, Medium, Hard e eXpert. O X evita confusão com o E usado por Easy.',
+    'help.flow': 'O script mantém o Expert como fonte e gera as três dificuldades inferiores:',
+    'help.easy': 'Espaçamento de semínimas, somente notas únicas, Blue e Orange convertidos em Yellow e notas abertas convertidas em Green.',
+    'help.medium': 'Espaçamento de colcheias, acordes limitados a duas notas, Orange convertido em Blue e notas abertas convertidas em Green.',
+    'help.hard': 'Espaçamento de semicolcheias, até três ataques por batida e acordes limitados a duas notas. Os cinco botões e as notas abertas continuam disponíveis.',
+    'help.expert': 'A faixa original usada como fonte. O script não altera suas notas.',
+    'hero.taglineLead': 'Transforme Seu <span>Chart Expert</span> em',
+    'hero.sub': 'Escolha um arquivo de música apenas com Expert. A ferramenta gera Hard, Medium e Easy para você revisar e baixar o resultado.',
+    'hero.formats': 'Compatível com .chart, .sng, .mid, .rb3con, .con e .zip',
 
-    // Dropzone
-    'dropzone.title': 'Arraste & Solte as Músicas Aqui',
-    'dropzone.subtitle': 'Solte arquivos <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> ou selecione uma pasta',
-    'btn.selectFiles': 'Selecionar Arquivos (.zip, .sng, .rb3con, .chart, .mid)',
-    'btn.selectFolder': 'Selecionar Pasta de Músicas',
+    'dropzone.title': 'Escolha um arquivo de música',
+    'dropzone.help': 'Arraste um arquivo aqui ou selecione-o no computador.',
+    'dropzone.action': 'Solte seu arquivo aqui',
+    'dropzone.subtitle': '.chart, .sng, .mid, .rb3con, .con ou .zip',
+    'btn.selectFile': 'Selecionar arquivo',
 
-    // Queue Panel
-    'queue.title': 'Fila de Músicas',
-    'queue.songsCount': '{n} música',
-    'queue.songsCountPlural': '{n} músicas',
-    'queue.empty': 'Nenhuma música adicionada ainda. Arraste arquivos acima.',
-    'btn.processAll': 'Processar Todas',
-    'btn.downloadAll': 'Baixar Todas (ZIP)',
-    'tooltip.clearQueue': 'Limpar Fila',
-    'tooltip.inspect': 'Inspecionar & Visualizar na Highway',
-    'tooltip.download': 'Baixar Arquivo Corrigido',
-    'tooltip.remove': 'Remover',
+    'file.title': 'Novo arquivo EMHX',
+    'file.help': 'Confira o arquivo selecionado e acompanhe o status aqui.',
+    'file.selected': 'Arquivo selecionado',
+    'file.noFile': 'Nenhum arquivo',
+    'file.oneFile': '1 arquivo',
+    'btn.generateFile': 'Gerar arquivo',
+    'btn.changeFile': 'Escolher outro arquivo',
+    'btn.clearFile': 'Remover arquivo',
+    'btn.inspect': 'Revisar',
+    'btn.download': 'Baixar',
+    'tooltip.clearFile': 'Remover arquivo',
 
-    // Status Badges
     'status.pending': 'Pendente',
-    'status.processing': 'Processando...',
-    'status.done': '✓ Corrigido (EMHX)',
+    'status.processing': 'Processando…',
+    'status.converting': 'Gerando o arquivo EMHX. Isso pode levar alguns minutos.',
+    'status.done': 'Pronto para baixar',
     'status.error': 'Erro: {msg}',
 
-    // Inspector
-    'inspector.title': 'Inspetor de Chart & Highway em Tempo Real',
-    'inspector.noChart': 'Nenhum chart selecionado',
-    'inspector.instrument': 'Instrumento:',
-    'inspector.demoTitle': 'Through the Fire and Flames (Exemplo Demo)',
-    'inspector.emptyHighway': 'Carregue ou arraste um arquivo .chart / .sng / .mid / .zip para inspecionar',
+    'inspector.title': 'Revise o resultado',
+    'inspector.help': 'Depois do processamento, compare as dificuldades geradas na highway.',
+    'inspector.instrument': 'Instrumento',
+    'inspector.emptyHighway': 'Seu chart processado aparecerá aqui',
+    'inspector.playWithAudio': 'Reproduzir ou pausar o áudio sincronizado',
+    'inspector.playChartOnly': 'Reproduzir ou pausar o chart (este arquivo não contém áudio)',
 
-    // Difficulties
     'diff.expert': 'Expert',
     'diff.hard': 'Hard',
-    'diff.medium': 'Médio',
-    'diff.easy': 'Fácil',
+    'diff.medium': 'Medium',
+    'diff.easy': 'Easy',
 
-    // Instruments
     'inst.Single': 'Guitarra Solo',
     'inst.DoubleBass': 'Baixo',
     'inst.DoubleRhythm': 'Guitarra Base',
     'inst.Drums': 'Bateria',
     'inst.Keyboard': 'Teclado',
 
-    // Stats
-    'stat.totalNotes': 'Total de Notas',
+    'stat.totalNotes': 'Total de notas',
     'stat.chords': 'Acordes',
     'stat.bpm': 'BPM',
     'stat.res': 'Resolução',
 
-    // Config Panel
-    'config.title': 'Regras de Geração de Downchart',
-    'config.desc': 'Calculado de acordo com o padrão do Moonscraper: Médio limita a colcheias e acordes de 2 notas (remapeia Laranja 4 → Azul 3); Fácil limita a semínimas e 1 nota (remapeia Azul/Laranja ≥3 → Amarelo 2).',
-    'config.forceReplace': 'Sobrescrever dificuldades inferiores existentes (Substituição Forçada)',
+    'config.forceReplace': 'Sobrescrever dificuldades inferiores existentes',
 
-    // Footer
-    'footer.credits': 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (repositório original) e <a href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener">IagoHale/EMHX-downcharter-generator</a> (este projeto).'
-  }
+    'footer.repository': 'Repositório',
+  },
 };
 
 export class I18n {
   static currentLang = localStorage.getItem('ch_chart_fix_lang') || 'en';
 
   static onLanguageChange = null;
-
-  static getLanguage() {
-    return this.currentLang;
-  }
 
   static setLanguage(lang) {
     if (translations[lang]) {
@@ -180,22 +176,19 @@ export class I18n {
     });
 
     document.querySelectorAll('[data-i18n-title]').forEach(el => {
-      const key = el.dataset.i18nTitle;
-      el.title = this.t(key);
+      el.title = this.t(el.dataset.i18nTitle);
+    });
+
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+      el.setAttribute('aria-label', this.t(el.dataset.i18nAriaLabel));
     });
 
     document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
-      const key = el.dataset.i18nPlaceholder;
-      el.placeholder = this.t(key);
+      el.placeholder = this.t(el.dataset.i18nPlaceholder);
     });
 
-    // Update active state in language selector buttons
     document.querySelectorAll('.lang-btn').forEach(btn => {
-      if (btn.dataset.lang === this.currentLang) {
-        btn.classList.add('active');
-      } else {
-        btn.classList.remove('active');
-      }
+      btn.classList.toggle('active', btn.dataset.lang === this.currentLang);
     });
   }
 }

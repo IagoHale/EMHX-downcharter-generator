@@ -6,6 +6,7 @@
 import { DownchartEngine } from './downchart-engine.js';
 import { MidiConverter } from './midi-converter.js';
 import { ChartParser } from './chart-parser.js';
+import { createAudioPreviewBlob, findPreviewAudioPath } from './audio-preview.js';
 
 export class ZipHandler {
   /**
@@ -13,15 +14,9 @@ export class ZipHandler {
    * 
    * @param {File|Blob} zipFile 
    * @param {Object} options { forceReplace: boolean }
-   * @param {Function} onProgress 
-   * @returns {Promise<{ success: boolean, originalName: string, outputBlob: Blob, songInfo: Object, log: string[] }>}
+   * @returns {Promise<{ outputBlob: Blob, songInfo: Object, audioBlob: Blob|null }>}
    */
-  static async processZipFile(zipFile, options = {}, onProgress = () => {}) {
-    const logs = [];
-    const log = (msg) => { logs.push(msg); onProgress(msg); };
-
-    log(`Opening zip archive: ${zipFile.name}...`);
-    
+  static async processZipFile(zipFile, options = {}) {
     // JSZip is loaded globally or passed
     const JSZip = window.JSZip;
     if (!JSZip) {
@@ -30,8 +25,7 @@ export class ZipHandler {
 
     const zip = await JSZip.loadAsync(zipFile);
     const files = Object.keys(zip.files);
-
-    log(`Found ${files.length} items in archive`);
+    const audioPath = findPreviewAudioPath(files);
 
     // Detect structure (flat or wrapped folder)
     let chartPath = null;
@@ -58,7 +52,6 @@ export class ZipHandler {
 
     // 1. If no .chart found, convert MIDI to .chart
     if (!chartPath && midiPath) {
-      log(`Converting MIDI (${midiPath}) to notes.chart...`);
       const songMeta = {};
       if (iniPath) {
         try {
@@ -80,26 +73,14 @@ export class ZipHandler {
       for (const mp of midiPaths) {
         zip.remove(mp);
       }
-      log(`Generated notes.chart from MIDI and removed ${midiPaths.length} original MIDI file(s)`);
     } else if (chartPath) {
-      log(`Reading existing chart: ${chartPath}...`);
       chartContent = await zip.files[chartPath].async('text');
     } else {
       throw new Error('No .chart or .mid file found in zip archive');
     }
 
     // 2. Run Downchart Engine
-    log('Generating Hard, Medium, and Easy difficulties...');
     const result = DownchartEngine.processChart(chartContent, options);
-
-    if (!result.modified) {
-      log('ℹ Chart already has all difficulties or has no Expert track.');
-    } else {
-      const genSummary = result.stats.instruments
-        .map(i => `${i.instrument}: +[${i.generated.join(', ')}]`)
-        .join('; ');
-      log(`✓ Generated difficulties: ${genSummary}`);
-    }
 
     // 3. Write updated notes.chart into zip
     zip.file(targetChartPath, result.chartText);
@@ -118,22 +99,24 @@ export class ZipHandler {
     }
 
     // 5. Generate output ZIP blob
-    log('Repacking zip archive...');
     const outputBlob = await zip.generateAsync({
       type: 'blob',
       compression: 'DEFLATE',
       compressionOptions: { level: 6 }
     });
 
-    log(`✓ Successfully processed ${zipFile.name}`);
+    let audioBlob = null;
+    if (audioPath) {
+      try {
+        const audioData = await zip.files[audioPath].async('uint8array');
+        audioBlob = createAudioPreviewBlob(audioData, audioPath);
+      } catch {}
+    }
 
     return {
-      success: true,
-      originalName: zipFile.name,
       outputBlob,
-      chartText: result.chartText,
       songInfo: parsedChart,
-      logs
+      audioBlob
     };
   }
 
@@ -150,12 +133,8 @@ export class ZipHandler {
       const outputBlob = new Blob([result.chartText], { type: 'text/plain;charset=utf-8' });
 
       return {
-        success: true,
-        originalName: file.name,
         outputBlob,
-        chartText: result.chartText,
-        songInfo: parsedChart,
-        isChartOnly: true
+        songInfo: parsedChart
       };
     } else if (fileName.endsWith('.mid') || fileName.endsWith('.midi')) {
       const midiBuffer = await file.arrayBuffer();
@@ -165,12 +144,8 @@ export class ZipHandler {
       const outputBlob = new Blob([result.chartText], { type: 'text/plain;charset=utf-8' });
 
       return {
-        success: true,
-        originalName: file.name.replace(/\.(mid|midi)$/i, '.chart'),
         outputBlob,
-        chartText: result.chartText,
-        songInfo: parsedChart,
-        isChartOnly: true
+        songInfo: parsedChart
       };
     } else {
       throw new Error('Unsupported file format. Please provide .chart, .mid, or .zip');

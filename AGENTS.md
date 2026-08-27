@@ -25,8 +25,9 @@ web/
 	css/
 		style.css
 	js/
-		app.js
-		chart-parser.js
+	app.js
+	audio-preview.js
+	chart-parser.js
 		downchart-engine.js
 		dta-parser.js
 		i18n.js
@@ -63,7 +64,7 @@ npm run check:web
 - Treat `web/js/*.js` modules as the source of truth. Generate `web/js/bundle.js` with `npm run build:web`; never edit the bundle manually.
 - Preserve `.chart` semantics: `N` notes, `S 2` star power, `B` BPM, `TS` time signature, `E` events.
 - Downchart behavior:
-	- Hard: pass-through notes.
+	- Hard: 16th-note density cap, max 3 attacks per beat, max 2-note chords, all five frets preserved.
 	- Medium: 8th-note density cap, max 2-note chords, orange→blue remap, open note (7)→green (0).
 	- Easy: quarter-note density cap, single-note chords, frets >= 3 remap to yellow, open note (7)→green (0).
 - When converting MIDI to `.chart`, always delete original `.mid`/`.midi` entries from archives so Clone Hero loads `.chart`.

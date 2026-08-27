@@ -1,6 +1,6 @@
 /**
  * Clone Hero Chart Fix — Downchart Engine
- * 1:1 Pure JavaScript port of Moonscraper downcharting algorithm from ch-chart-fix.py
+ * Browser-native downchart engine adapted from ch-chart-fix.py.
  * 
  * Generates Hard, Medium, and Easy difficulty tracks from Expert tracks.
  */
@@ -11,7 +11,7 @@ export class DownchartEngine {
    * 
    * @param {string} chartText - Complete .chart file content
    * @param {Object} options - Options { forceReplace: boolean, defaultResolution: number }
-   * @returns {{ modified: boolean, chartText: string, stats: Object }}
+   * @returns {{ chartText: string }}
    */
   static processChart(chartText, options = {}) {
     const forceReplace = options.forceReplace ?? false;
@@ -30,27 +30,16 @@ export class DownchartEngine {
     let match;
     while ((match = expertSectionRegex.exec(chartText)) !== null) {
       expertMatches.push({
-        fullMatch: match[0],
         instrument: match[1],
-        notesContent: match[2],
-        index: match.index
+        notesContent: match[2]
       });
     }
 
     if (expertMatches.length === 0) {
-      return {
-        modified: false,
-        chartText,
-        stats: { error: 'No Expert sections found in chart' }
-      };
+      return { chartText };
     }
 
     let modifiedChart = chartText;
-    const generatedStats = {
-      resolution,
-      instruments: []
-    };
-
     // If forceReplace is enabled, strip existing Hard/Medium/Easy sections first
     if (forceReplace) {
       for (const exp of expertMatches) {
@@ -63,11 +52,6 @@ export class DownchartEngine {
 
     // Now generate missing difficulties for each instrument
     for (const exp of expertMatches) {
-      const instStats = {
-        instrument: exp.instrument,
-        generated: []
-      };
-
       const difficulties = [
         { name: 'Hard', fn: (txt) => this.downchartNotes(txt, 'Hard', resolution) },
         { name: 'Medium', fn: (txt) => this.downchartNotes(txt, 'Medium', resolution) },
@@ -89,7 +73,6 @@ export class DownchartEngine {
           const downchartedNotes = diff.fn(exp.notesContent);
           const newSection = `\n[${diff.name}${exp.instrument}]\n{\n${downchartedNotes}\n}`;
           generatedBlocks += newSection;
-          instStats.generated.push(diff.name);
         }
       }
 
@@ -99,15 +82,9 @@ export class DownchartEngine {
           (match) => `${match}${generatedBlocks}`
         );
       }
-
-      generatedStats.instruments.push(instStats);
     }
 
-    return {
-      modified: true,
-      chartText: modifiedChart,
-      stats: generatedStats
-    };
+    return { chartText: modifiedChart };
   }
 
   /**
@@ -149,11 +126,6 @@ export class DownchartEngine {
       }
     }
 
-    if (difficulty === 'Hard') {
-      // Hard is pass-through in Moonscraper standard
-      return this._formatSection(parsedNotes, otherEvents);
-    }
-
     // Group notes by tick
     const notesByTick = new Map();
     for (const n of parsedNotes) {
@@ -167,18 +139,34 @@ export class DownchartEngine {
     const keptNotes = [];
 
     // Difficulty-specific limits
-    const minInterval = difficulty === 'Medium' 
-      ? Math.floor(resolution / 2) // 8th notes
-      : resolution;                // Quarter notes (Easy)
+    const minInterval = difficulty === 'Hard'
+      ? Math.max(1, Math.floor(resolution / 4)) // 16th notes
+      : difficulty === 'Medium'
+        ? Math.max(1, Math.floor(resolution / 2)) // 8th notes
+        : resolution;                              // Quarter notes (Easy)
 
-    const maxChordSize = difficulty === 'Medium' ? 2 : 1;
+    const maxChordSize = difficulty === 'Easy' ? 1 : 2;
 
     let lastKeptTick = -999999;
+    let currentHardBeat = -1;
+    let hardAttacksInBeat = 0;
 
     for (const tick of sortedTicks) {
       // Speed thinning: skip tick if too close to previous kept tick
       if (tick - lastKeptTick < minInterval) {
         continue;
+      }
+
+      // Hard keeps short bursts and all five frets, but creates a small breath
+      // before the next beat in sustained 16th-note runs. Medium remains capped
+      // at two attacks per beat through its eighth-note interval.
+      if (difficulty === 'Hard') {
+        const beat = Math.floor(tick / resolution);
+        if (beat !== currentHardBeat) {
+          currentHardBeat = beat;
+          hardAttacksInBeat = 0;
+        }
+        if (hardAttacksInBeat >= 3) continue;
       }
 
       let chord = notesByTick.get(tick);
@@ -191,9 +179,12 @@ export class DownchartEngine {
 
       // Chord limit: thin chords if exceeding maxChordSize
       if (playableNotes.length > maxChordSize) {
-        // Sort by lane ascending and take first maxChordSize (or lowest frets)
+        // Hard keeps the outside notes to preserve the chord span (including
+        // Orange when present). Medium favors the lower frets.
         playableNotes.sort((a, b) => a.lane - b.lane);
-        playableNotes = playableNotes.slice(0, maxChordSize);
+        playableNotes = difficulty === 'Hard'
+          ? [playableNotes[0], playableNotes[playableNotes.length - 1]]
+          : playableNotes.slice(0, maxChordSize);
       }
 
       // Fret remapping
@@ -226,8 +217,12 @@ export class DownchartEngine {
         }
       }
 
-      keptNotes.push(...Array.from(uniqueByLane.values()));
+      // Keep gameplay modifiers (forced HOPO/strum and tap) attached to notes
+      // that survived the density reduction. Modifiers on removed attacks are
+      // naturally discarded with that tick.
+      keptNotes.push(...Array.from(uniqueByLane.values()), ...modifierNotes);
       lastKeptTick = tick;
+      if (difficulty === 'Hard') hardAttacksInBeat += 1;
     }
 
     // Sustain overlap trimming for remapped notes

@@ -10,19 +10,6 @@ import { ChartParser } from './chart-parser.js';
 
 export class Rb3ConHandler {
   /**
-   * Check if ArrayBuffer or Uint8Array begins with CON / LIVE / PIRS magic header.
-   * 
-   * @param {ArrayBuffer|Uint8Array} data 
-   * @returns {boolean}
-   */
-  static isRb3Con(data) {
-    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-    if (bytes.length < 4) return false;
-    const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-    return magic === 'CON ' || magic === 'LIVE' || magic === 'PIRS';
-  }
-
-  /**
    * Calculate physical byte offset for STFS data block.
    * STFS Type 0 Packages feature Level 0 hash tables every 170 (0xAA) data blocks,
    * Level 1 tables every 28,900 blocks, and Level 2 tables every 4,913,000 blocks.
@@ -42,7 +29,7 @@ export class Rb3ConHandler {
    * Parse an STFS container into a Map of extracted files.
    * 
    * @param {ArrayBuffer|Uint8Array} buffer 
-   * @returns {{ files: Map<string, Uint8Array>, descriptor: Object }}
+   * @returns {{ files: Map<string, Uint8Array> }}
    */
   static parseStfs(buffer) {
     const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -69,16 +56,8 @@ export class Rb3ConHandler {
       }
     }
 
-    const blockSep = data[descOffset + 2] || 1;
     const fileTableBlockCount = view.getUint16(descOffset + 3, true);
     const fileTableBlockNum = data[descOffset + 5] | (data[descOffset + 6] << 8) | (data[descOffset + 7] << 16);
-
-    const descriptor = {
-      magic,
-      blockSep,
-      fileTableBlockCount,
-      fileTableBlockNum
-    };
 
     const files = new Map();
     const decoder = new TextDecoder('utf-8');
@@ -140,7 +119,7 @@ export class Rb3ConHandler {
       }
     }
 
-    return { files, descriptor };
+    return { files };
   }
 
   /**
@@ -254,10 +233,9 @@ export class Rb3ConHandler {
    * 
    * @param {Uint8Array} oggData 
    * @param {Object} metadata 
-   * @param {Function} log 
    * @returns {Promise<Map<string, Uint8Array>>} Map of stem filename -> Uint8Array buffer
    */
-  static async demuxMoggAudio(oggData, metadata = {}, log = () => {}) {
+  static async demuxMoggAudio(oggData, metadata = {}) {
     const stems = new Map();
     const isBrowser = typeof window !== 'undefined';
     const AudioCtx = isBrowser && (window.AudioContext || window.webkitAudioContext);
@@ -274,8 +252,7 @@ export class Rb3ConHandler {
       ctx = new AudioCtx();
       const rawBuffer = oggData.buffer.slice(oggData.byteOffset, oggData.byteOffset + oggData.byteLength);
       audioBuffer = await ctx.decodeAudioData(rawBuffer);
-    } catch (err) {
-      log(`⚠ Notice: Web Audio decode fallback (${err.message})`);
+    } catch {
       stems.set('song.ogg', oggData);
       return stems;
     } finally {
@@ -292,8 +269,6 @@ export class Rb3ConHandler {
     const totalChannels = audioBuffer.numberOfChannels;
     const sampleRate = audioBuffer.sampleRate;
     const numSamples = audioBuffer.length;
-    log(`Decoded ${totalChannels} channel(s) at ${sampleRate} Hz (${(audioBuffer.duration).toFixed(1)}s)`);
-
     // Helper to mix specified channels into a stereo WAV
     function mixToStereoWav(channelIndices) {
       const left = new Float32Array(numSamples);
@@ -323,8 +298,6 @@ export class Rb3ConHandler {
     // Check stem track mappings from songs.dta
     const tracks = metadata.tracks || {};
     const assignedChannels = new Set();
-    const instrumentNames = ['drum', 'drums', 'bass', 'guitar', 'keys', 'vocals', 'crowd'];
-
     // Export instrument stems
     for (const [rawInst, chList] of Object.entries(tracks)) {
       const inst = rawInst.toLowerCase();
@@ -345,7 +318,6 @@ export class Rb3ConHandler {
 
       const wavData = mixToStereoWav(validChannels);
       stems.set(stemFilename, wavData);
-      log(`✓ Exported ${stemFilename} (${(wavData.length / (1024 * 1024)).toFixed(2)} MB)`);
     }
 
     // Find unassigned channels for backing track (song.wav)
@@ -359,13 +331,11 @@ export class Rb3ConHandler {
     if (unassignedChannels.length > 0) {
       const songWav = mixToStereoWav(unassignedChannels);
       stems.set('song.wav', songWav);
-      log(`✓ Exported song.wav backing track (${(songWav.length / (1024 * 1024)).toFixed(2)} MB)`);
     } else if (!stems.has('song.wav')) {
       // If all channels were assigned or no tracks defined, create master stereo mix
       const allChannels = Array.from({ length: totalChannels }, (_, i) => i);
       const masterWav = mixToStereoWav(allChannels);
       stems.set('song.wav', masterWav);
-      log(`✓ Exported master song.wav (${(masterWav.length / (1024 * 1024)).toFixed(2)} MB)`);
     }
 
     return stems;
@@ -377,22 +347,14 @@ export class Rb3ConHandler {
    * 
    * @param {File|Blob} file 
    * @param {Object} options { forceReplace: boolean }
-   * @param {Function} onProgress 
-   * @returns {Promise<{ success: boolean, originalName: string, outputBlob: Blob, songInfo: Object, chartText: string, logs: string[] }>}
+   * @returns {Promise<{ outputName: string, outputBlob: Blob, songInfo: Object, audioBlob: Blob|null }>}
    */
-  static async processRb3ConFile(file, options = {}, onProgress = () => {}) {
-    const logs = [];
-    const log = (msg) => { logs.push(msg); onProgress(msg); };
-
-    log(`Opening Rock Band CON package: ${file.name}...`);
-
+  static async processRb3ConFile(file, options = {}) {
     const arrayBuffer = await file.arrayBuffer();
     const data = new Uint8Array(arrayBuffer);
 
     // 1. Unpack STFS container
-    log('Unpacking STFS filesystem container...');
     const { files } = this.parseStfs(data);
-    log(`Extracted ${files.size} file(s) from package`);
 
     // 2. Locate songs.dta, MIDI, MOGG
     let dtaBuffer = null;
@@ -413,10 +375,6 @@ export class Rb3ConHandler {
       }
     }
 
-    if (!dtaBuffer) {
-      log('⚠ Warning: songs.dta not found in package. Using default metadata.');
-    }
-
     // 3. Parse DTA metadata & generate song.ini
     let metadata = {};
     let iniContent = '';
@@ -425,10 +383,7 @@ export class Rb3ConHandler {
         const dtaText = new TextDecoder('utf-8').decode(dtaBuffer);
         metadata = DtaParser.parse(dtaText);
         iniContent = DtaParser.generateIni(metadata);
-        log(`Metadata: "${metadata.name}" by "${metadata.artist}" (Charter: ${metadata.charter || 'N/A'})`);
-      } catch (e) {
-        log(`⚠ Error parsing songs.dta: ${e.message}`);
-      }
+      } catch {}
     }
 
     if (!iniContent) {
@@ -445,7 +400,6 @@ export class Rb3ConHandler {
     let parsedChart = null;
 
     if (midiBuffer) {
-      log('Converting Rock Band MIDI tracks to notes.chart...');
       const songMeta = {
         name: metadata.name,
         artist: metadata.artist,
@@ -456,25 +410,10 @@ export class Rb3ConHandler {
 
       try {
         chartContent = MidiConverter.convert(midiBuffer, songMeta);
-        log('Running Downchart Engine for missing difficulties...');
         const downchartResult = DownchartEngine.processChart(chartContent, options);
         chartContent = downchartResult.chartText || chartContent;
-
-        if (downchartResult.modified) {
-          const genSummary = (downchartResult.stats?.instruments || [])
-            .map(i => `${i.instrument}: +[${i.generated.join(', ')}]`)
-            .join('; ');
-          log(`✓ Generated difficulties: ${genSummary}`);
-        } else {
-          log('ℹ Chart already has full difficulties or unmodified tracks.');
-        }
-
         parsedChart = ChartParser.parse(chartContent);
-      } catch (e) {
-        log(`⚠ Error converting MIDI to chart: ${e.message}`);
-      }
-    } else {
-      log('⚠ Warning: No MIDI note chart found inside package.');
+      } catch {}
     }
 
     if (!parsedChart) {
@@ -490,18 +429,16 @@ export class Rb3ConHandler {
 
     // 5. Extract & Demux Audio (.mogg -> stereo stems / song.wav)
     let audioStems = new Map();
+    let audioBlob = null;
     if (moggBuffer) {
-      log('Extracting and demuxing MOGG multi-channel audio to Clone Hero stems...');
       try {
         const rawOgg = this.extractOggFromMogg(moggBuffer);
-        audioStems = await this.demuxMoggAudio(rawOgg, metadata, log);
-      } catch (e) {
-        log(`⚠ Error extracting audio: ${e.message}`);
-      }
+        audioBlob = new Blob([rawOgg], { type: 'audio/ogg' });
+        audioStems = await this.demuxMoggAudio(rawOgg, metadata);
+      } catch {}
     }
 
     // 6. Build Clone Hero ZIP package
-    log('Building Clone Hero song package (ZIP)...');
     const JSZip = window.JSZip;
     if (!JSZip) {
       throw new Error('JSZip library is not loaded');
@@ -539,16 +476,11 @@ export class Rb3ConHandler {
     const safeBaseName = sanitizeFolder(file.name.replace(/\.(rb3con|con|live|pirs)$/i, ''));
     const outputName = `${safeBaseName}_CloneHero.zip`;
 
-    log(`✓ Successfully converted ${file.name} -> ${outputName}`);
-
     return {
-      success: true,
-      originalName: file.name,
       outputName,
       outputBlob,
-      chartText: chartContent,
       songInfo: parsedChart,
-      logs
+      audioBlob
     };
   }
 }

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build:web": "node scripts/build-web.mjs",
-    "test:web": "node --test tests/test_sng_handler.mjs",
+    "dev:web": "node scripts/serve-web.mjs",
+    "test:web": "node --test tests/test_sng_handler.mjs tests/test_rb3con_handler.mjs tests/test_single_file_ui.mjs",
     "check:web": "npm run build:web && npm run test:web"
   },
   "devDependencies": {

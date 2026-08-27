@@ -36,7 +36,7 @@ var CloneHeroTools = (() => {
      * 
      * @param {string} chartText - Complete .chart file content
      * @param {Object} options - Options { forceReplace: boolean, defaultResolution: number }
-     * @returns {{ modified: boolean, chartText: string, stats: Object }}
+     * @returns {{ chartText: string }}
      */
     static processChart(chartText, options = {}) {
       const forceReplace = options.forceReplace ?? false;
@@ -51,24 +51,14 @@ var CloneHeroTools = (() => {
       let match;
       while ((match = expertSectionRegex.exec(chartText)) !== null) {
         expertMatches.push({
-          fullMatch: match[0],
           instrument: match[1],
-          notesContent: match[2],
-          index: match.index
+          notesContent: match[2]
         });
       }
       if (expertMatches.length === 0) {
-        return {
-          modified: false,
-          chartText,
-          stats: { error: "No Expert sections found in chart" }
-        };
+        return { chartText };
       }
       let modifiedChart = chartText;
-      const generatedStats = {
-        resolution,
-        instruments: []
-      };
       if (forceReplace) {
         for (const exp of expertMatches) {
           for (const diff of ["Hard", "Medium", "Easy"]) {
@@ -78,10 +68,6 @@ var CloneHeroTools = (() => {
         }
       }
       for (const exp of expertMatches) {
-        const instStats = {
-          instrument: exp.instrument,
-          generated: []
-        };
         const difficulties = [
           { name: "Hard", fn: (txt) => this.downchartNotes(txt, "Hard", resolution) },
           { name: "Medium", fn: (txt) => this.downchartNotes(txt, "Medium", resolution) },
@@ -102,7 +88,6 @@ var CloneHeroTools = (() => {
 ${downchartedNotes}
 }`;
             generatedBlocks += newSection;
-            instStats.generated.push(diff.name);
           }
         }
         if (generatedBlocks) {
@@ -111,13 +96,8 @@ ${downchartedNotes}
             (match2) => `${match2}${generatedBlocks}`
           );
         }
-        generatedStats.instruments.push(instStats);
       }
-      return {
-        modified: true,
-        chartText: modifiedChart,
-        stats: generatedStats
-      };
+      return { chartText: modifiedChart };
     }
     /**
      * Downchart notes content from Expert to target difficulty.
@@ -152,9 +132,6 @@ ${downchartedNotes}
           }
         }
       }
-      if (difficulty === "Hard") {
-        return this._formatSection(parsedNotes, otherEvents);
-      }
       const notesByTick = /* @__PURE__ */ new Map();
       for (const n of parsedNotes) {
         if (!notesByTick.has(n.tick)) {
@@ -164,12 +141,22 @@ ${downchartedNotes}
       }
       const sortedTicks = Array.from(notesByTick.keys()).sort((a, b) => a - b);
       const keptNotes = [];
-      const minInterval = difficulty === "Medium" ? Math.floor(resolution / 2) : resolution;
-      const maxChordSize = difficulty === "Medium" ? 2 : 1;
+      const minInterval = difficulty === "Hard" ? Math.max(1, Math.floor(resolution / 4)) : difficulty === "Medium" ? Math.max(1, Math.floor(resolution / 2)) : resolution;
+      const maxChordSize = difficulty === "Easy" ? 1 : 2;
       let lastKeptTick = -999999;
+      let currentHardBeat = -1;
+      let hardAttacksInBeat = 0;
       for (const tick of sortedTicks) {
         if (tick - lastKeptTick < minInterval) {
           continue;
+        }
+        if (difficulty === "Hard") {
+          const beat = Math.floor(tick / resolution);
+          if (beat !== currentHardBeat) {
+            currentHardBeat = beat;
+            hardAttacksInBeat = 0;
+          }
+          if (hardAttacksInBeat >= 3) continue;
         }
         let chord = notesByTick.get(tick);
         let playableNotes = chord.filter((n) => n.lane <= 4 || n.lane === 7);
@@ -177,7 +164,7 @@ ${downchartedNotes}
         if (playableNotes.length === 0) continue;
         if (playableNotes.length > maxChordSize) {
           playableNotes.sort((a, b) => a.lane - b.lane);
-          playableNotes = playableNotes.slice(0, maxChordSize);
+          playableNotes = difficulty === "Hard" ? [playableNotes[0], playableNotes[playableNotes.length - 1]] : playableNotes.slice(0, maxChordSize);
         }
         const remappedChord = playableNotes.map((n) => {
           let newLane = n.lane;
@@ -201,8 +188,9 @@ ${downchartedNotes}
             uniqueByLane.set(n.lane, n);
           }
         }
-        keptNotes.push(...Array.from(uniqueByLane.values()));
+        keptNotes.push(...Array.from(uniqueByLane.values()), ...modifierNotes);
         lastKeptTick = tick;
+        if (difficulty === "Hard") hardAttacksInBeat += 1;
       }
       this._trimSustainOverlaps(keptNotes, resolution);
       return this._formatSection(keptNotes, otherEvents);
@@ -976,6 +964,38 @@ ${downchartedNotes}
     }
   };
 
+  // web/js/audio-preview.js
+  var AUDIO_MIME_TYPES = {
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/ogg; codecs=opus",
+    ".wav": "audio/wav"
+  };
+  function getExtension(path) {
+    const match = String(path).toLowerCase().match(/\.[a-z0-9]+$/);
+    return match ? match[0] : "";
+  }
+  function findPreviewAudioPath(paths) {
+    const extensionPriority = [".ogg", ".opus", ".mp3", ".wav"];
+    const namePriority = ["song", "music", "audio", "backing"];
+    return paths.filter((path) => AUDIO_MIME_TYPES[getExtension(path)]).sort((left, right) => {
+      const score = (path) => {
+        const basename = String(path).toLowerCase().split("/").pop();
+        const extension = getExtension(basename);
+        const stem = basename.slice(0, -extension.length);
+        const nameIndex = namePriority.indexOf(stem);
+        const extensionIndex = extensionPriority.indexOf(extension);
+        return (nameIndex === -1 ? namePriority.length : nameIndex) * 10 + extensionIndex;
+      };
+      return score(left) - score(right);
+    })[0] || null;
+  }
+  function createAudioPreviewBlob(data, path) {
+    if (!data || !path) return null;
+    const mimeType = AUDIO_MIME_TYPES[getExtension(path)];
+    return mimeType ? new Blob([data], { type: mimeType }) : null;
+  }
+
   // web/js/zip-handler.js
   var ZipHandler = class {
     /**
@@ -983,24 +1003,16 @@ ${downchartedNotes}
      * 
      * @param {File|Blob} zipFile 
      * @param {Object} options { forceReplace: boolean }
-     * @param {Function} onProgress 
-     * @returns {Promise<{ success: boolean, originalName: string, outputBlob: Blob, songInfo: Object, log: string[] }>}
+     * @returns {Promise<{ outputBlob: Blob, songInfo: Object, audioBlob: Blob|null }>}
      */
-    static async processZipFile(zipFile, options = {}, onProgress = () => {
-    }) {
-      const logs = [];
-      const log = (msg) => {
-        logs.push(msg);
-        onProgress(msg);
-      };
-      log(`Opening zip archive: ${zipFile.name}...`);
+    static async processZipFile(zipFile, options = {}) {
       const JSZip = window.JSZip;
       if (!JSZip) {
         throw new Error("JSZip library is not loaded");
       }
       const zip = await JSZip.loadAsync(zipFile);
       const files = Object.keys(zip.files);
-      log(`Found ${files.length} items in archive`);
+      const audioPath = findPreviewAudioPath(files);
       let chartPath = null;
       let midiPath = null;
       let iniPath = null;
@@ -1022,7 +1034,6 @@ ${downchartedNotes}
       let chartContent = "";
       let targetChartPath = chartPath;
       if (!chartPath && midiPath) {
-        log(`Converting MIDI (${midiPath}) to notes.chart...`);
         const songMeta = {};
         if (iniPath) {
           try {
@@ -1039,21 +1050,12 @@ ${downchartedNotes}
         for (const mp of midiPaths) {
           zip.remove(mp);
         }
-        log(`Generated notes.chart from MIDI and removed ${midiPaths.length} original MIDI file(s)`);
       } else if (chartPath) {
-        log(`Reading existing chart: ${chartPath}...`);
         chartContent = await zip.files[chartPath].async("text");
       } else {
         throw new Error("No .chart or .mid file found in zip archive");
       }
-      log("Generating Hard, Medium, and Easy difficulties...");
       const result = DownchartEngine.processChart(chartContent, options);
-      if (!result.modified) {
-        log("ℹ Chart already has all difficulties or has no Expert track.");
-      } else {
-        const genSummary = result.stats.instruments.map((i) => `${i.instrument}: +[${i.generated.join(", ")}]`).join("; ");
-        log(`✓ Generated difficulties: ${genSummary}`);
-      }
       zip.file(targetChartPath, result.chartText);
       const parsedChart = ChartParser.parse(result.chartText);
       if (iniPath) {
@@ -1064,20 +1066,23 @@ ${downchartedNotes}
           console.warn("Failed to parse song.ini:", e);
         }
       }
-      log("Repacking zip archive...");
       const outputBlob = await zip.generateAsync({
         type: "blob",
         compression: "DEFLATE",
         compressionOptions: { level: 6 }
       });
-      log(`✓ Successfully processed ${zipFile.name}`);
+      let audioBlob = null;
+      if (audioPath) {
+        try {
+          const audioData = await zip.files[audioPath].async("uint8array");
+          audioBlob = createAudioPreviewBlob(audioData, audioPath);
+        } catch {
+        }
+      }
       return {
-        success: true,
-        originalName: zipFile.name,
         outputBlob,
-        chartText: result.chartText,
         songInfo: parsedChart,
-        logs
+        audioBlob
       };
     }
     /**
@@ -1091,12 +1096,8 @@ ${downchartedNotes}
         const parsedChart = ChartParser.parse(result.chartText);
         const outputBlob = new Blob([result.chartText], { type: "text/plain;charset=utf-8" });
         return {
-          success: true,
-          originalName: file.name,
           outputBlob,
-          chartText: result.chartText,
-          songInfo: parsedChart,
-          isChartOnly: true
+          songInfo: parsedChart
         };
       } else if (fileName.endsWith(".mid") || fileName.endsWith(".midi")) {
         const midiBuffer = await file.arrayBuffer();
@@ -1105,12 +1106,8 @@ ${downchartedNotes}
         const parsedChart = ChartParser.parse(result.chartText);
         const outputBlob = new Blob([result.chartText], { type: "text/plain;charset=utf-8" });
         return {
-          success: true,
-          originalName: file.name.replace(/\.(mid|midi)$/i, ".chart"),
           outputBlob,
-          chartText: result.chartText,
-          songInfo: parsedChart,
-          isChartOnly: true
+          songInfo: parsedChart
         };
       } else {
         throw new Error("Unsupported file format. Please provide .chart, .mid, or .zip");
@@ -1635,19 +1632,12 @@ ${downchartedNotes}
      * 
      * @param {File|Blob} sngFile 
      * @param {Object} options { forceReplace: boolean }
-     * @param {Function} onProgress 
      */
-    static async processSngFile(sngFile, options = {}, onProgress = () => {
-    }) {
-      const logs = [];
-      const log = (msg) => {
-        logs.push(msg);
-        onProgress(msg);
-      };
-      log(`Opening SNG container: ${sngFile.name}...`);
+    static async processSngFile(sngFile, options = {}) {
       const arrayBuffer = await sngFile.arrayBuffer();
       const parsedSng = this.parse(arrayBuffer);
-      log(`Parsed .sng container with ${parsedSng.files.size} files`);
+      const audioPath = findPreviewAudioPath(Array.from(parsedSng.files.keys()));
+      const audioBlob = audioPath ? createAudioPreviewBlob(parsedSng.files.get(audioPath), audioPath) : null;
       let chartKey = null;
       let midiKey = null;
       const midiKeys = [];
@@ -1664,16 +1654,13 @@ ${downchartedNotes}
       const textDecoder = new TextDecoder("utf-8", { fatal: true });
       const textEncoder = new TextEncoder();
       if (!chartKey && midiKey) {
-        log(`Converting MIDI (${midiKey}) to notes.chart...`);
         const midiData = parsedSng.files.get(midiKey);
         chartContent = MidiConverter.convert(midiData, parsedSng.metadata || {});
         chartKey = "notes.chart";
         for (const mk of midiKeys) {
           parsedSng.files.delete(mk);
         }
-        log(`Generated notes.chart from MIDI and removed ${midiKeys.length} original MIDI file(s)`);
       } else if (chartKey) {
-        log(`Reading chart: ${chartKey}...`);
         try {
           chartContent = textDecoder.decode(parsedSng.files.get(chartKey));
         } catch {
@@ -1682,14 +1669,7 @@ ${downchartedNotes}
       } else {
         throw new Error("No .chart or .mid found inside .sng package");
       }
-      log("Generating Hard, Medium, and Easy difficulties...");
       const result = DownchartEngine.processChart(chartContent, options);
-      if (!result.modified) {
-        log("ℹ Chart already has all difficulties or has no Expert track.");
-      } else {
-        const genSummary = result.stats.instruments.map((i) => `${i.instrument}: +[${i.generated.join(", ")}]`).join("; ");
-        log(`✓ Generated difficulties: ${genSummary}`);
-      }
       parsedSng.files.set(chartKey, textEncoder.encode(result.chartText));
       const parsedChart = ChartParser.parse(result.chartText);
       if (parsedSng.metadata) {
@@ -1700,18 +1680,12 @@ ${downchartedNotes}
         if (parsedSng.metadata.year) parsedChart.song.year = parsedSng.metadata.year;
         if (parsedSng.metadata.genre) parsedChart.song.genre = parsedSng.metadata.genre;
       }
-      log("Repacking .sng package...");
       const outputBuffer = this.generate(parsedSng);
       const outputBlob = new Blob([outputBuffer], { type: "application/octet-stream" });
-      log(`✓ Successfully processed ${sngFile.name}`);
       return {
-        success: true,
-        originalName: sngFile.name,
         outputBlob,
-        chartText: result.chartText,
         songInfo: parsedChart,
-        isSng: true,
-        logs
+        audioBlob
       };
     }
   };
@@ -2079,18 +2053,6 @@ ${downchartedNotes}
   // web/js/rb3con-handler.js
   var Rb3ConHandler = class _Rb3ConHandler {
     /**
-     * Check if ArrayBuffer or Uint8Array begins with CON / LIVE / PIRS magic header.
-     * 
-     * @param {ArrayBuffer|Uint8Array} data 
-     * @returns {boolean}
-     */
-    static isRb3Con(data) {
-      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
-      if (bytes.length < 4) return false;
-      const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-      return magic === "CON " || magic === "LIVE" || magic === "PIRS";
-    }
-    /**
      * Calculate physical byte offset for STFS data block.
      * STFS Type 0 Packages feature Level 0 hash tables every 170 (0xAA) data blocks,
      * Level 1 tables every 28,900 blocks, and Level 2 tables every 4,913,000 blocks.
@@ -2109,7 +2071,7 @@ ${downchartedNotes}
      * Parse an STFS container into a Map of extracted files.
      * 
      * @param {ArrayBuffer|Uint8Array} buffer 
-     * @returns {{ files: Map<string, Uint8Array>, descriptor: Object }}
+     * @returns {{ files: Map<string, Uint8Array> }}
      */
     static parseStfs(buffer) {
       const data = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
@@ -2130,15 +2092,8 @@ ${downchartedNotes}
           }
         }
       }
-      const blockSep = data[descOffset + 2] || 1;
       const fileTableBlockCount = view.getUint16(descOffset + 3, true);
       const fileTableBlockNum = data[descOffset + 5] | data[descOffset + 6] << 8 | data[descOffset + 7] << 16;
-      const descriptor = {
-        magic,
-        blockSep,
-        fileTableBlockCount,
-        fileTableBlockNum
-      };
       const files = /* @__PURE__ */ new Map();
       const decoder = new TextDecoder("utf-8");
       const totalDirBlocks = Math.max(1, fileTableBlockCount);
@@ -2179,7 +2134,7 @@ ${downchartedNotes}
           files.set(name, fileBuffer);
         }
       }
-      return { files, descriptor };
+      return { files };
     }
     /**
      * Extract standard OGG Vorbis audio from Rock Band .mogg container.
@@ -2263,11 +2218,9 @@ ${downchartedNotes}
      * 
      * @param {Uint8Array} oggData 
      * @param {Object} metadata 
-     * @param {Function} log 
      * @returns {Promise<Map<string, Uint8Array>>} Map of stem filename -> Uint8Array buffer
      */
-    static async demuxMoggAudio(oggData, metadata = {}, log = () => {
-    }) {
+    static async demuxMoggAudio(oggData, metadata = {}) {
       const stems = /* @__PURE__ */ new Map();
       const isBrowser = typeof window !== "undefined";
       const AudioCtx = isBrowser && (window.AudioContext || window.webkitAudioContext);
@@ -2281,8 +2234,7 @@ ${downchartedNotes}
         ctx = new AudioCtx();
         const rawBuffer = oggData.buffer.slice(oggData.byteOffset, oggData.byteOffset + oggData.byteLength);
         audioBuffer = await ctx.decodeAudioData(rawBuffer);
-      } catch (err) {
-        log(`⚠ Notice: Web Audio decode fallback (${err.message})`);
+      } catch {
         stems.set("song.ogg", oggData);
         return stems;
       } finally {
@@ -2298,7 +2250,6 @@ ${downchartedNotes}
       const totalChannels = audioBuffer.numberOfChannels;
       const sampleRate = audioBuffer.sampleRate;
       const numSamples = audioBuffer.length;
-      log(`Decoded ${totalChannels} channel(s) at ${sampleRate} Hz (${audioBuffer.duration.toFixed(1)}s)`);
       function mixToStereoWav(channelIndices) {
         const left = new Float32Array(numSamples);
         const right = new Float32Array(numSamples);
@@ -2320,7 +2271,6 @@ ${downchartedNotes}
       }
       const tracks = metadata.tracks || {};
       const assignedChannels = /* @__PURE__ */ new Set();
-      const instrumentNames = ["drum", "drums", "bass", "guitar", "keys", "vocals", "crowd"];
       for (const [rawInst, chList] of Object.entries(tracks)) {
         const inst = rawInst.toLowerCase();
         if (!Array.isArray(chList) || chList.length === 0) continue;
@@ -2336,7 +2286,6 @@ ${downchartedNotes}
         else if (inst.includes("crowd")) stemFilename = "crowd.wav";
         const wavData = mixToStereoWav(validChannels);
         stems.set(stemFilename, wavData);
-        log(`✓ Exported ${stemFilename} (${(wavData.length / (1024 * 1024)).toFixed(2)} MB)`);
       }
       const unassignedChannels = [];
       for (let ch = 0; ch < totalChannels; ch++) {
@@ -2347,12 +2296,10 @@ ${downchartedNotes}
       if (unassignedChannels.length > 0) {
         const songWav = mixToStereoWav(unassignedChannels);
         stems.set("song.wav", songWav);
-        log(`✓ Exported song.wav backing track (${(songWav.length / (1024 * 1024)).toFixed(2)} MB)`);
       } else if (!stems.has("song.wav")) {
         const allChannels = Array.from({ length: totalChannels }, (_, i) => i);
         const masterWav = mixToStereoWav(allChannels);
         stems.set("song.wav", masterWav);
-        log(`✓ Exported master song.wav (${(masterWav.length / (1024 * 1024)).toFixed(2)} MB)`);
       }
       return stems;
     }
@@ -2362,22 +2309,12 @@ ${downchartedNotes}
      * 
      * @param {File|Blob} file 
      * @param {Object} options { forceReplace: boolean }
-     * @param {Function} onProgress 
-     * @returns {Promise<{ success: boolean, originalName: string, outputBlob: Blob, songInfo: Object, chartText: string, logs: string[] }>}
+     * @returns {Promise<{ outputName: string, outputBlob: Blob, songInfo: Object, audioBlob: Blob|null }>}
      */
-    static async processRb3ConFile(file, options = {}, onProgress = () => {
-    }) {
-      const logs = [];
-      const log = (msg) => {
-        logs.push(msg);
-        onProgress(msg);
-      };
-      log(`Opening Rock Band CON package: ${file.name}...`);
+    static async processRb3ConFile(file, options = {}) {
       const arrayBuffer = await file.arrayBuffer();
       const data = new Uint8Array(arrayBuffer);
-      log("Unpacking STFS filesystem container...");
       const { files } = this.parseStfs(data);
-      log(`Extracted ${files.size} file(s) from package`);
       let dtaBuffer = null;
       let midiBuffer = null;
       let moggBuffer = null;
@@ -2394,9 +2331,6 @@ ${downchartedNotes}
           albumArtBuffer = buf;
         }
       }
-      if (!dtaBuffer) {
-        log("⚠ Warning: songs.dta not found in package. Using default metadata.");
-      }
       let metadata = {};
       let iniContent = "";
       if (dtaBuffer) {
@@ -2404,9 +2338,7 @@ ${downchartedNotes}
           const dtaText = new TextDecoder("utf-8").decode(dtaBuffer);
           metadata = DtaParser.parse(dtaText);
           iniContent = DtaParser.generateIni(metadata);
-          log(`Metadata: "${metadata.name}" by "${metadata.artist}" (Charter: ${metadata.charter || "N/A"})`);
-        } catch (e) {
-          log(`⚠ Error parsing songs.dta: ${e.message}`);
+        } catch {
         }
       }
       if (!iniContent) {
@@ -2420,7 +2352,6 @@ ${downchartedNotes}
       let chartContent = "";
       let parsedChart = null;
       if (midiBuffer) {
-        log("Converting Rock Band MIDI tracks to notes.chart...");
         const songMeta = {
           name: metadata.name,
           artist: metadata.artist,
@@ -2430,21 +2361,11 @@ ${downchartedNotes}
         };
         try {
           chartContent = MidiConverter.convert(midiBuffer, songMeta);
-          log("Running Downchart Engine for missing difficulties...");
           const downchartResult = DownchartEngine.processChart(chartContent, options);
           chartContent = downchartResult.chartText || chartContent;
-          if (downchartResult.modified) {
-            const genSummary = (downchartResult.stats?.instruments || []).map((i) => `${i.instrument}: +[${i.generated.join(", ")}]`).join("; ");
-            log(`✓ Generated difficulties: ${genSummary}`);
-          } else {
-            log("ℹ Chart already has full difficulties or unmodified tracks.");
-          }
           parsedChart = ChartParser.parse(chartContent);
-        } catch (e) {
-          log(`⚠ Error converting MIDI to chart: ${e.message}`);
+        } catch {
         }
-      } else {
-        log("⚠ Warning: No MIDI note chart found inside package.");
       }
       if (!parsedChart) {
         parsedChart = {
@@ -2456,16 +2377,15 @@ ${downchartedNotes}
         };
       }
       let audioStems = /* @__PURE__ */ new Map();
+      let audioBlob = null;
       if (moggBuffer) {
-        log("Extracting and demuxing MOGG multi-channel audio to Clone Hero stems...");
         try {
           const rawOgg = this.extractOggFromMogg(moggBuffer);
-          audioStems = await this.demuxMoggAudio(rawOgg, metadata, log);
-        } catch (e) {
-          log(`⚠ Error extracting audio: ${e.message}`);
+          audioBlob = new Blob([rawOgg], { type: "audio/ogg" });
+          audioStems = await this.demuxMoggAudio(rawOgg, metadata);
+        } catch {
         }
       }
-      log("Building Clone Hero song package (ZIP)...");
       const JSZip = window.JSZip;
       if (!JSZip) {
         throw new Error("JSZip library is not loaded");
@@ -2491,15 +2411,11 @@ ${downchartedNotes}
       });
       const safeBaseName = sanitizeFolder(file.name.replace(/\.(rb3con|con|live|pirs)$/i, ""));
       const outputName = `${safeBaseName}_CloneHero.zip`;
-      log(`✓ Successfully converted ${file.name} -> ${outputName}`);
       return {
-        success: true,
-        originalName: file.name,
         outputName,
         outputBlob,
-        chartText: chartContent,
         songInfo: parsedChart,
-        logs
+        audioBlob
       };
     }
   };
@@ -2507,124 +2423,121 @@ ${downchartedNotes}
   // web/js/i18n.js
   var translations = {
     en: {
-      // Hero
-      "hero.tagline": "Turn <span>Expert-Only Charts</span> into Full EMHX",
-      "hero.sub": "Automatic Moonscraper-accurate downcharting from Expert to Hard, Medium, and Easy. Runs 100% locally in your browser with zero server uploads.",
-      "pill.formats": ".chart, .sng, .mid, .rb3con & .zip Support",
-      "pill.privacy": "100% Client-Side & Private",
-      "pill.engine": "Moonscraper Downchart Algorithm",
-      // Dropzone
-      "dropzone.title": "Drag & Drop Songs Here",
-      "dropzone.subtitle": "Drop individual <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> song packages, or select a folder",
-      "btn.selectFiles": "Select Files (.zip, .sng, .rb3con, .chart, .mid)",
-      "btn.selectFolder": "Select Song Folder",
-      // Queue Panel
-      "queue.title": "Songs Queue",
-      "queue.songsCount": "{n} song",
-      "queue.songsCountPlural": "{n} songs",
-      "queue.empty": "No songs added yet. Drag and drop songs above.",
-      "btn.processAll": "Process All",
-      "btn.downloadAll": "Download All (ZIP)",
-      "tooltip.clearQueue": "Clear Queue",
-      "tooltip.inspect": "Inspect & Preview in Highway",
-      "tooltip.download": "Download Fixed File",
-      "tooltip.remove": "Remove",
-      // Status Badges
+      "header.local": "Local processing · no uploads",
+      "help.open": "About EMHX",
+      "help.close": "Close",
+      "help.title": "What does EMHX mean?",
+      "help.intro": "EMHX represents the four Clone Hero difficulties, from easiest to hardest: Easy, Medium, Hard, and eXpert. The X avoids confusion with the E used by Easy.",
+      "help.flow": "The script keeps Expert as the source and generates the three lower difficulties:",
+      "help.easy": "Quarter-note spacing, single notes, Blue and Orange remapped to Yellow, and open notes remapped to Green.",
+      "help.medium": "Eighth-note spacing, chords limited to two notes, Orange remapped to Blue, and open notes remapped to Green.",
+      "help.hard": "Sixteenth-note spacing, up to three attacks per beat, and chords limited to two notes. All five frets and open notes remain available.",
+      "help.expert": "The original source track. The script does not alter its notes.",
+      "hero.taglineLead": "Turn <span>Expert-Only Charts</span> into Full",
+      "hero.sub": "Choose an Expert-only song file. The tool generates Hard, Medium, and Easy, then lets you review and download the result.",
+      "hero.formats": "Supports .chart, .sng, .mid, .rb3con, .con and .zip",
+      "dropzone.title": "Choose a song file",
+      "dropzone.help": "Drag one file here or select it from your computer.",
+      "dropzone.action": "Drop your file here",
+      "dropzone.subtitle": ".chart, .sng, .mid, .rb3con, .con or .zip",
+      "btn.selectFile": "Select file",
+      "file.title": "New EMHX file",
+      "file.help": "Check the selected file and follow its status here.",
+      "file.selected": "Selected file",
+      "file.noFile": "No file",
+      "file.oneFile": "1 file",
+      "btn.generateFile": "Generate file",
+      "btn.changeFile": "Choose another file",
+      "btn.clearFile": "Remove file",
+      "btn.inspect": "Review",
+      "btn.download": "Download",
+      "tooltip.clearFile": "Remove file",
       "status.pending": "Pending",
-      "status.processing": "Processing...",
-      "status.done": "✓ Fixed (EMHX)",
+      "status.processing": "Processing…",
+      "status.converting": "Generating the EMHX file. This may take a few minutes.",
+      "status.done": "Ready to download",
       "status.error": "Error: {msg}",
-      // Inspector
-      "inspector.title": "Live Chart Inspector & Highway",
-      "inspector.noChart": "No chart selected",
-      "inspector.instrument": "Instrument:",
-      "inspector.demoTitle": "Through the Fire and Flames (Demo Sample)",
-      "inspector.emptyHighway": "Load or drop a .chart / .sng / .mid / .zip file to inspect",
-      // Difficulties
+      "inspector.title": "Review the result",
+      "inspector.help": "After processing, compare the generated difficulties on the highway.",
+      "inspector.instrument": "Instrument",
+      "inspector.emptyHighway": "Your processed chart will appear here",
+      "inspector.playWithAudio": "Play or pause synchronized audio",
+      "inspector.playChartOnly": "Play or pause chart preview (no audio in this file)",
       "diff.expert": "Expert",
       "diff.hard": "Hard",
       "diff.medium": "Medium",
       "diff.easy": "Easy",
-      // Instruments
       "inst.Single": "Lead Guitar",
       "inst.DoubleBass": "Bass",
       "inst.DoubleRhythm": "Rhythm",
       "inst.Drums": "Drums",
       "inst.Keyboard": "Keys",
-      // Stats
-      "stat.totalNotes": "Total Notes",
+      "stat.totalNotes": "Total notes",
       "stat.chords": "Chords",
       "stat.bpm": "BPM",
       "stat.res": "Resolution",
-      // Config Panel
-      "config.title": "Downchart Generation Rules",
-      "config.desc": "Calculated according to Moonscraper standards: Medium limits to 8th notes and 2-note chords (remaps Orange 4 → Blue 3); Easy limits to quarter notes and 1 note (remaps Blue/Orange ≥3 → Yellow 2).",
-      "config.forceReplace": "Overwrite existing lower difficulties (Force Replace)",
-      // Footer
-      "footer.credits": 'Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener">IagoHale/EMHX-downcharter-generator</a> (this project).'
+      "config.forceReplace": "Overwrite existing lower difficulties",
+      "footer.repository": "Repository"
     },
     "pt-br": {
-      // Hero
-      "hero.tagline": "Converta <span>Charts Só-Expert</span> em EMHX Completo",
-      "hero.sub": "Downcharting automático idêntico ao Moonscraper de Expert para Hard, Medium e Easy. Executa 100% no seu navegador com zero uploads.",
-      "pill.formats": "Suporte a .chart, .sng, .mid, .rb3con e .zip",
-      "pill.privacy": "100% No Navegador & Privado",
-      "pill.engine": "Algoritmo de Downchart Moonscraper",
-      // Dropzone
-      "dropzone.title": "Arraste & Solte as Músicas Aqui",
-      "dropzone.subtitle": "Solte arquivos <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.rb3con</code>, <code>.zip</code> ou selecione uma pasta",
-      "btn.selectFiles": "Selecionar Arquivos (.zip, .sng, .rb3con, .chart, .mid)",
-      "btn.selectFolder": "Selecionar Pasta de Músicas",
-      // Queue Panel
-      "queue.title": "Fila de Músicas",
-      "queue.songsCount": "{n} música",
-      "queue.songsCountPlural": "{n} músicas",
-      "queue.empty": "Nenhuma música adicionada ainda. Arraste arquivos acima.",
-      "btn.processAll": "Processar Todas",
-      "btn.downloadAll": "Baixar Todas (ZIP)",
-      "tooltip.clearQueue": "Limpar Fila",
-      "tooltip.inspect": "Inspecionar & Visualizar na Highway",
-      "tooltip.download": "Baixar Arquivo Corrigido",
-      "tooltip.remove": "Remover",
-      // Status Badges
+      "header.local": "Processamento local · sem uploads",
+      "help.open": "Sobre EMHX",
+      "help.close": "Fechar",
+      "help.title": "O que significa EMHX?",
+      "help.intro": "EMHX representa as quatro dificuldades do Clone Hero, da mais fácil para a mais difícil: Easy, Medium, Hard e eXpert. O X evita confusão com o E usado por Easy.",
+      "help.flow": "O script mantém o Expert como fonte e gera as três dificuldades inferiores:",
+      "help.easy": "Espaçamento de semínimas, somente notas únicas, Blue e Orange convertidos em Yellow e notas abertas convertidas em Green.",
+      "help.medium": "Espaçamento de colcheias, acordes limitados a duas notas, Orange convertido em Blue e notas abertas convertidas em Green.",
+      "help.hard": "Espaçamento de semicolcheias, até três ataques por batida e acordes limitados a duas notas. Os cinco botões e as notas abertas continuam disponíveis.",
+      "help.expert": "A faixa original usada como fonte. O script não altera suas notas.",
+      "hero.taglineLead": "Transforme Seu <span>Chart Expert</span> em",
+      "hero.sub": "Escolha um arquivo de música apenas com Expert. A ferramenta gera Hard, Medium e Easy para você revisar e baixar o resultado.",
+      "hero.formats": "Compatível com .chart, .sng, .mid, .rb3con, .con e .zip",
+      "dropzone.title": "Escolha um arquivo de música",
+      "dropzone.help": "Arraste um arquivo aqui ou selecione-o no computador.",
+      "dropzone.action": "Solte seu arquivo aqui",
+      "dropzone.subtitle": ".chart, .sng, .mid, .rb3con, .con ou .zip",
+      "btn.selectFile": "Selecionar arquivo",
+      "file.title": "Novo arquivo EMHX",
+      "file.help": "Confira o arquivo selecionado e acompanhe o status aqui.",
+      "file.selected": "Arquivo selecionado",
+      "file.noFile": "Nenhum arquivo",
+      "file.oneFile": "1 arquivo",
+      "btn.generateFile": "Gerar arquivo",
+      "btn.changeFile": "Escolher outro arquivo",
+      "btn.clearFile": "Remover arquivo",
+      "btn.inspect": "Revisar",
+      "btn.download": "Baixar",
+      "tooltip.clearFile": "Remover arquivo",
       "status.pending": "Pendente",
-      "status.processing": "Processando...",
-      "status.done": "✓ Corrigido (EMHX)",
+      "status.processing": "Processando…",
+      "status.converting": "Gerando o arquivo EMHX. Isso pode levar alguns minutos.",
+      "status.done": "Pronto para baixar",
       "status.error": "Erro: {msg}",
-      // Inspector
-      "inspector.title": "Inspetor de Chart & Highway em Tempo Real",
-      "inspector.noChart": "Nenhum chart selecionado",
-      "inspector.instrument": "Instrumento:",
-      "inspector.demoTitle": "Through the Fire and Flames (Exemplo Demo)",
-      "inspector.emptyHighway": "Carregue ou arraste um arquivo .chart / .sng / .mid / .zip para inspecionar",
-      // Difficulties
+      "inspector.title": "Revise o resultado",
+      "inspector.help": "Depois do processamento, compare as dificuldades geradas na highway.",
+      "inspector.instrument": "Instrumento",
+      "inspector.emptyHighway": "Seu chart processado aparecerá aqui",
+      "inspector.playWithAudio": "Reproduzir ou pausar o áudio sincronizado",
+      "inspector.playChartOnly": "Reproduzir ou pausar o chart (este arquivo não contém áudio)",
       "diff.expert": "Expert",
       "diff.hard": "Hard",
-      "diff.medium": "Médio",
-      "diff.easy": "Fácil",
-      // Instruments
+      "diff.medium": "Medium",
+      "diff.easy": "Easy",
       "inst.Single": "Guitarra Solo",
       "inst.DoubleBass": "Baixo",
       "inst.DoubleRhythm": "Guitarra Base",
       "inst.Drums": "Bateria",
       "inst.Keyboard": "Teclado",
-      // Stats
-      "stat.totalNotes": "Total de Notas",
+      "stat.totalNotes": "Total de notas",
       "stat.chords": "Acordes",
       "stat.bpm": "BPM",
       "stat.res": "Resolução",
-      // Config Panel
-      "config.title": "Regras de Geração de Downchart",
-      "config.desc": "Calculado de acordo com o padrão do Moonscraper: Médio limita a colcheias e acordes de 2 notas (remapeia Laranja 4 → Azul 3); Fácil limita a semínimas e 1 nota (remapeia Azul/Laranja ≥3 → Amarelo 2).",
-      "config.forceReplace": "Sobrescrever dificuldades inferiores existentes (Substituição Forçada)",
-      // Footer
-      "footer.credits": 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (repositório original) e <a href="https://github.com/IagoHale/EMHX-downcharter-generator" target="_blank" rel="noopener">IagoHale/EMHX-downcharter-generator</a> (este projeto).'
+      "config.forceReplace": "Sobrescrever dificuldades inferiores existentes",
+      "footer.repository": "Repositório"
     }
   };
   var I18n = class {
-    static getLanguage() {
-      return this.currentLang;
-    }
     static setLanguage(lang) {
       if (translations[lang]) {
         this.currentLang = lang;
@@ -2654,19 +2567,16 @@ ${downchartedNotes}
         }
       });
       document.querySelectorAll("[data-i18n-title]").forEach((el) => {
-        const key = el.dataset.i18nTitle;
-        el.title = this.t(key);
+        el.title = this.t(el.dataset.i18nTitle);
+      });
+      document.querySelectorAll("[data-i18n-aria-label]").forEach((el) => {
+        el.setAttribute("aria-label", this.t(el.dataset.i18nAriaLabel));
       });
       document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
-        const key = el.dataset.i18nPlaceholder;
-        el.placeholder = this.t(key);
+        el.placeholder = this.t(el.dataset.i18nPlaceholder);
       });
       document.querySelectorAll(".lang-btn").forEach((btn) => {
-        if (btn.dataset.lang === this.currentLang) {
-          btn.classList.add("active");
-        } else {
-          btn.classList.remove("active");
-        }
+        btn.classList.toggle("active", btn.dataset.lang === this.currentLang);
       });
     }
   };
@@ -2675,7 +2585,7 @@ ${downchartedNotes}
 
   // web/js/visualizer.js
   var ChartVisualizer = class {
-    constructor(canvas, options = {}) {
+    constructor(canvas) {
       this.canvas = canvas;
       this.ctx = canvas.getContext("2d");
       this.parsedChart = null;
@@ -2686,28 +2596,41 @@ ${downchartedNotes}
       this.noteSpeed = 600;
       this.lastFrameTime = 0;
       this.animationFrameId = null;
+      this.audio = null;
+      this.audioUrl = null;
       this.fretColors = {
-        0: { base: "#00e676", glow: "rgba(0, 230, 118, 0.4)", text: "Green" },
-        1: { base: "#ff1744", glow: "rgba(255, 23, 68, 0.4)", text: "Red" },
-        2: { base: "#ffea00", glow: "rgba(255, 234, 0, 0.4)", text: "Yellow" },
-        3: { base: "#2979ff", glow: "rgba(41, 121, 255, 0.4)", text: "Blue" },
-        4: { base: "#ff9100", glow: "rgba(255, 145, 0, 0.4)", text: "Orange" },
-        7: { base: "#e040fb", glow: "rgba(224, 64, 251, 0.4)", text: "Open" }
+        0: { base: "#00e676", glow: "rgba(0, 230, 118, 0.4)" },
+        1: { base: "#ff1744", glow: "rgba(255, 23, 68, 0.4)" },
+        2: { base: "#ffea00", glow: "rgba(255, 234, 0, 0.4)" },
+        3: { base: "#2979ff", glow: "rgba(41, 121, 255, 0.4)" },
+        4: { base: "#ff9100", glow: "rgba(255, 145, 0, 0.4)" },
+        7: { base: "#e040fb", glow: "rgba(224, 64, 251, 0.4)" }
       };
       this._setupResize();
     }
     _setupResize() {
-      const resize = () => {
-        const rect = this.canvas.getBoundingClientRect();
-        this.canvas.width = rect.width * (window.devicePixelRatio || 1);
-        this.canvas.height = rect.height * (window.devicePixelRatio || 1);
-        this.ctx.scale(window.devicePixelRatio || 1, window.devicePixelRatio || 1);
-        this.draw();
-      };
-      window.addEventListener("resize", resize);
-      setTimeout(resize, 50);
+      window.addEventListener("resize", () => this.resize());
+      if (typeof ResizeObserver !== "undefined") {
+        this.resizeObserver = new ResizeObserver(() => this.resize());
+        this.resizeObserver.observe(this.canvas);
+      }
+      setTimeout(() => this.resize(), 50);
+    }
+    resize() {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const pixelRatio = window.devicePixelRatio || 1;
+      const targetWidth = Math.round(rect.width * pixelRatio);
+      const targetHeight = Math.round(rect.height * pixelRatio);
+      if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) {
+        this.canvas.width = targetWidth;
+        this.canvas.height = targetHeight;
+        this.ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      }
+      this.draw();
     }
     loadChart(parsedChart, preferredSection = null) {
+      this.pause();
       this.parsedChart = parsedChart;
       this.currentTime = 0;
       this.isPlaying = false;
@@ -2719,6 +2642,54 @@ ${downchartedNotes}
       }
       this.draw();
     }
+    loadAudio(audioBlob) {
+      this.clearAudio();
+      if (!audioBlob) return;
+      this.audioUrl = URL.createObjectURL(audioBlob);
+      this.audio = new Audio(this.audioUrl);
+      this.audio.preload = "metadata";
+      this.audio.addEventListener("loadedmetadata", () => {
+        this.seek(this.currentTime);
+        if (this.onDurationChange) this.onDurationChange(this.getDuration());
+      });
+      this.audio.addEventListener("timeupdate", () => {
+        if (!this.isPlaying) return;
+        this.currentTime = this.audio.currentTime;
+        this.draw();
+        if (this.onTimeUpdate) this.onTimeUpdate(this.currentTime);
+      });
+      this.audio.addEventListener("ended", () => {
+        this.isPlaying = false;
+        this.currentTime = this.getDuration();
+        if (this.animationFrameId) {
+          cancelAnimationFrame(this.animationFrameId);
+          this.animationFrameId = null;
+        }
+        this.draw();
+        if (this.onTimeUpdate) this.onTimeUpdate(this.currentTime);
+        if (this.onPlaybackStateChange) this.onPlaybackStateChange(false);
+      });
+      this.audio.load();
+    }
+    clearAudio() {
+      if (this.audio) {
+        this.audio.pause();
+        this.audio.removeAttribute("src");
+        this.audio = null;
+      }
+      if (this.audioUrl) {
+        URL.revokeObjectURL(this.audioUrl);
+        this.audioUrl = null;
+      }
+    }
+    hasAudio() {
+      return Boolean(this.audio);
+    }
+    getDuration() {
+      const audioDuration = this.audio?.duration;
+      if (Number.isFinite(audioDuration) && audioDuration > 0) return audioDuration;
+      return this.parsedChart?.stats?.totalDurationSeconds || 1;
+    }
     setSection(sectionKey) {
       if (this.parsedChart && this.parsedChart.sections[sectionKey]) {
         this.currentSectionKey = sectionKey;
@@ -2726,42 +2697,62 @@ ${downchartedNotes}
       }
     }
     seek(seconds) {
-      this.currentTime = Math.max(0, seconds);
+      this.currentTime = Math.min(this.getDuration(), Math.max(0, seconds));
+      if (this.audio) {
+        try {
+          this.audio.currentTime = this.currentTime;
+        } catch {
+        }
+      }
       this.draw();
     }
     play() {
       if (this.isPlaying) return;
+      if (this.currentTime >= this.getDuration()) this.seek(0);
       this.isPlaying = true;
       this.lastFrameTime = performance.now();
+      if (this.audio) {
+        this.audio.currentTime = this.currentTime;
+        const playPromise = this.audio.play();
+        if (playPromise) {
+          playPromise.catch(() => {
+            this.pause();
+          });
+        }
+      }
+      if (this.onPlaybackStateChange) this.onPlaybackStateChange(true);
       this._loop();
     }
     pause() {
       this.isPlaying = false;
+      if (this.audio) {
+        if (Number.isFinite(this.audio.currentTime)) {
+          this.currentTime = this.audio.currentTime;
+        }
+        this.audio.pause();
+      }
       if (this.animationFrameId) {
         cancelAnimationFrame(this.animationFrameId);
         this.animationFrameId = null;
       }
+      if (this.onPlaybackStateChange) this.onPlaybackStateChange(false);
     }
     togglePlay() {
       if (this.isPlaying) this.pause();
       else this.play();
-    }
-    setPlaybackSpeed(speed) {
-      this.playbackSpeed = speed;
-    }
-    setNoteSpeed(speed) {
-      this.noteSpeed = speed;
-      this.draw();
     }
     _loop() {
       if (!this.isPlaying) return;
       const now = performance.now();
       const dt = (now - this.lastFrameTime) / 1e3;
       this.lastFrameTime = now;
-      this.currentTime += dt * this.playbackSpeed;
-      const maxDuration = this.parsedChart?.stats?.totalDurationSeconds || 300;
-      if (this.currentTime > maxDuration + 2) {
-        this.currentTime = 0;
+      if (this.audio) {
+        this.currentTime = this.audio.currentTime;
+      } else {
+        this.currentTime += dt * this.playbackSpeed;
+        if (this.currentTime > this.getDuration() + 2) {
+          this.currentTime = 0;
+        }
       }
       this.draw();
       if (this.onTimeUpdate) {
@@ -2786,14 +2777,21 @@ ${downchartedNotes}
       }
       const section = this.parsedChart.sections[this.currentSectionKey];
       if (!section) return;
-      const hitLineY = height - 90;
-      const highwayWidth = Math.min(width * 0.85, 460);
-      const highwayLeft = (width - highwayWidth) / 2;
+      const logicalWidth = height;
+      const logicalHeight = width;
+      const hitLineY = logicalHeight - 90;
+      const highwayWidth = Math.max(240, logicalWidth - 48);
+      const highwayLeft = (logicalWidth - highwayWidth) / 2;
       const laneWidth = highwayWidth / 5;
-      this._drawHighwayLanes(ctx, highwayLeft, highwayWidth, laneWidth, height, hitLineY);
-      this._drawBeats(ctx, highwayLeft, highwayWidth, hitLineY, height);
-      this._drawNotes(ctx, section, highwayLeft, laneWidth, hitLineY, height);
+      ctx.save();
+      ctx.translate(width, 0);
+      ctx.rotate(Math.PI / 2);
+      this._drawHighwayLanes(ctx, highwayLeft, highwayWidth, laneWidth, logicalHeight, hitLineY);
+      this._drawBeats(ctx, highwayLeft, highwayWidth, hitLineY, logicalHeight);
+      this._drawNotes(ctx, section, highwayLeft, laneWidth, hitLineY, logicalHeight);
       this._drawHitBar(ctx, highwayLeft, highwayWidth, laneWidth, hitLineY);
+      this._drawHitEffects(ctx, section, highwayLeft, laneWidth, hitLineY);
+      ctx.restore();
     }
     _drawEmptyState(ctx, width, height) {
       ctx.save();
@@ -2860,6 +2858,9 @@ ${downchartedNotes}
         return noteEnd >= minTime && n.timeSeconds <= maxTime;
       });
       ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, 0, laneWidth * 5, hitLineY);
+      ctx.clip();
       for (const note of visibleNotes) {
         if (note.lengthSeconds > 0.05) {
           this._drawSustain(ctx, note, left, laneWidth, hitLineY);
@@ -2901,14 +2902,6 @@ ${downchartedNotes}
           ctx.rect(left + 8, y - 8, laneWidth * 5 - 16, 16);
         }
         ctx.fill();
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        if (typeof ctx.roundRect === "function") {
-          ctx.roundRect(left + 16, y - 3, laneWidth * 5 - 32, 6, 3);
-        } else {
-          ctx.rect(left + 16, y - 3, laneWidth * 5 - 32, 6);
-        }
-        ctx.fill();
         ctx.restore();
         return;
       }
@@ -2921,15 +2914,75 @@ ${downchartedNotes}
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+    _drawHitEffects(ctx, section, left, laneWidth, hitLineY) {
+      if (!this.isPlaying) return;
+      const effectDuration = 0.22;
+      const notes = section.notes || [];
+      for (const note of notes) {
+        const elapsed = this.currentTime - note.timeSeconds;
+        if (elapsed < 0 || elapsed > effectDuration) continue;
+        const progress = elapsed / effectDuration;
+        if (note.lane === 7) {
+          this._drawOpenHitEffect(ctx, left, laneWidth, hitLineY, progress);
+        } else if (note.lane >= 0 && note.lane < 5) {
+          this._drawLaneHitEffect(ctx, note, left, laneWidth, hitLineY, progress);
+        }
+      }
+    }
+    _drawLaneHitEffect(ctx, note, left, laneWidth, hitLineY, progress) {
+      const color = this.fretColors[note.lane].base;
+      const x = left + note.lane * laneWidth + laneWidth / 2;
+      const targetRadius = Math.min(laneWidth * 0.38, 22);
+      const fade = 1 - progress;
+      const expansion = 1 - Math.pow(1 - progress, 3);
+      const seedAngle = ((note.tick || 0) + note.lane * 47) % 360 * (Math.PI / 180);
+      ctx.save();
+      ctx.globalAlpha = 0.42 * fade;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 12 * fade;
+      ctx.beginPath();
+      ctx.arc(x, hitLineY, targetRadius * (0.72 + expansion * 0.18), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.9 * fade;
+      ctx.shadowBlur = 6 * fade;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5 + 3 * fade;
+      ctx.beginPath();
+      ctx.arc(x, hitLineY, targetRadius * (1 + expansion * 1.05), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 0.85 * fade;
+      ctx.fillStyle = color;
       ctx.shadowBlur = 0;
-      ctx.fillStyle = "#11141c";
-      ctx.beginPath();
-      ctx.arc(x, y, radius * 0.65, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(x, y - radius * 0.2, radius * 0.3, 0, Math.PI * 2);
-      ctx.fill();
+      for (let index = 0; index < 4; index++) {
+        const angle = seedAngle + index * (Math.PI / 2);
+        const distance = targetRadius * (0.85 + expansion * 1.55);
+        const sparkX = x + Math.cos(angle) * distance;
+        const sparkY = hitLineY + Math.sin(angle) * distance;
+        ctx.beginPath();
+        ctx.arc(sparkX, sparkY, Math.max(0.8, 2.6 * fade), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    _drawOpenHitEffect(ctx, left, laneWidth, hitLineY, progress) {
+      const color = this.fretColors[7].base;
+      const fade = 1 - progress;
+      const expansion = 1 - Math.pow(1 - progress, 3);
+      const width = laneWidth * 5 - 16;
+      const height = 12 + expansion * 18;
+      ctx.save();
+      ctx.globalAlpha = 0.42 * fade;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 14 * fade;
+      ctx.fillRect(left + 8, hitLineY - height / 2, width, height);
+      ctx.globalAlpha = 0.85 * fade;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5 + 2.5 * fade;
+      ctx.strokeRect(left + 8 - expansion * 5, hitLineY - height / 2, width + expansion * 10, height);
       ctx.restore();
     }
     _drawHitBar(ctx, left, width, laneWidth, hitLineY) {
@@ -2974,20 +3027,23 @@ ${downchartedNotes}
       this.initI18n();
       this.initVisualizer();
       this.bindEvents();
-      this.loadDemoChart();
+      this.renderQueue();
+      this.resetInspector();
     }
     initElements() {
       this.dropzone = document.getElementById("dropzone");
       this.fileInput = document.getElementById("fileInput");
-      this.folderInput = document.getElementById("folderInput");
-      this.btnSelectFiles = document.getElementById("btnSelectFiles");
-      this.btnSelectFolder = document.getElementById("btnSelectFolder");
+      this.btnSelectFile = document.getElementById("btnSelectFile");
+      this.btnChangeFile = document.getElementById("btnChangeFile");
+      this.selectedFileOverlay = document.getElementById("selectedFileOverlay");
+      this.selectedFileName = document.getElementById("selectedFileName");
       this.queueList = document.getElementById("queueList");
       this.queueCounter = document.getElementById("queueCounter");
-      this.btnProcessAll = document.getElementById("btnProcessAll");
-      this.btnDownloadAll = document.getElementById("btnDownloadAll");
+      this.btnProcessFile = document.getElementById("btnProcessFile");
       this.btnClearQueue = document.getElementById("btnClearQueue");
+      this.conversionProgress = document.getElementById("conversionProgress");
       this.highwayCanvas = document.getElementById("highwayCanvas");
+      this.inspectorPanel = document.getElementById("inspectorPanel");
       this.inspectingTitle = document.getElementById("inspectingTitle");
       this.diffTabs = document.getElementById("diffTabs");
       this.instrumentSelect = document.getElementById("instrumentSelect");
@@ -3001,16 +3057,22 @@ ${downchartedNotes}
       this.statBpm = document.getElementById("statBpm");
       this.statRes = document.getElementById("statRes");
       this.chkForceReplace = document.getElementById("chkForceReplace");
+      this.btnEmhxHelp = document.getElementById("btnEmhxHelp");
+      this.btnCloseEmhxHelp = document.getElementById("btnCloseEmhxHelp");
+      this.emhxHelpDialog = document.getElementById("emhxHelpDialog");
     }
     initI18n() {
       I18n.applyTranslations();
       I18n.onLanguageChange = () => {
         this.renderQueue();
         if (this.activeItem && this.activeItem.processedData) {
-          this.inspectItem(this.activeItem);
+          const songInfo = this.activeItem.processedData.songInfo;
+          this.updateInstrumentSelectOptions(songInfo.stats.instrumentsFound || ["Single"]);
+          this.updateStatsDisplay(songInfo, `${this.currentDifficulty}${this.currentInstrument}`);
         } else {
           this.updateInstrumentSelectOptions();
         }
+        this.updatePlaybackAvailability();
         this.visualizer.draw();
       };
       document.querySelectorAll(".lang-btn").forEach((btn) => {
@@ -3022,19 +3084,33 @@ ${downchartedNotes}
     initVisualizer() {
       this.visualizer = new ChartVisualizer(this.highwayCanvas);
       this.visualizer.onTimeUpdate = (timeSec) => {
-        const maxDur = this.visualizer.parsedChart?.stats?.totalDurationSeconds || 1;
-        this.timelineSlider.value = timeSec / maxDur * 100;
-        this.timeDisplay.textContent = `${this.formatTime(timeSec)} / ${this.formatTime(maxDur)}`;
+        this.updatePlaybackDisplay(timeSec);
       };
+      this.visualizer.onDurationChange = () => this.updatePlaybackDisplay();
+      this.visualizer.onPlaybackStateChange = () => this.updatePlayPauseIcon();
     }
     bindEvents() {
-      this.btnSelectFiles.addEventListener("click", (e) => {
+      this.btnEmhxHelp.addEventListener("click", () => {
+        this.emhxHelpDialog.showModal();
+      });
+      this.btnCloseEmhxHelp.addEventListener("click", () => {
+        this.emhxHelpDialog.close();
+      });
+      this.emhxHelpDialog.addEventListener("click", (event) => {
+        if (event.target === this.emhxHelpDialog) this.emhxHelpDialog.close();
+      });
+      this.emhxHelpDialog.addEventListener("close", () => {
+        this.btnEmhxHelp.focus();
+      });
+      this.btnSelectFile.addEventListener("click", (e) => {
         e.stopPropagation();
         this.fileInput.click();
       });
-      this.btnSelectFolder.addEventListener("click", (e) => {
+      this.selectedFileOverlay.addEventListener("click", (e) => {
         e.stopPropagation();
-        this.folderInput.click();
+      });
+      this.btnChangeFile.addEventListener("click", () => {
+        this.fileInput.click();
       });
       this.dropzone.addEventListener("click", () => {
         this.fileInput.click();
@@ -3042,10 +3118,6 @@ ${downchartedNotes}
       this.fileInput.addEventListener("change", (e) => {
         this.handleFileList(e.target.files);
         this.fileInput.value = "";
-      });
-      this.folderInput.addEventListener("change", (e) => {
-        this.handleFileList(e.target.files);
-        this.folderInput.value = "";
       });
       ["dragenter", "dragover"].forEach((name) => {
         this.dropzone.addEventListener(name, (e) => {
@@ -3068,8 +3140,7 @@ ${downchartedNotes}
       });
       window.addEventListener("dragover", (e) => e.preventDefault());
       window.addEventListener("drop", (e) => e.preventDefault());
-      this.btnProcessAll.addEventListener("click", () => this.processAllQueue());
-      this.btnDownloadAll.addEventListener("click", () => this.downloadAllProcessed());
+      this.btnProcessFile.addEventListener("click", () => this.processCurrentFile());
       this.btnClearQueue.addEventListener("click", () => this.clearQueue());
       this.diffTabs.querySelectorAll(".diff-tab").forEach((tab) => {
         tab.addEventListener("click", () => {
@@ -3088,10 +3159,10 @@ ${downchartedNotes}
         this.updatePlayPauseIcon();
       });
       this.timelineSlider.addEventListener("input", (e) => {
-        const maxDur = this.visualizer.parsedChart?.stats?.totalDurationSeconds || 1;
+        const maxDur = this.visualizer.getDuration();
         const targetSec = parseFloat(e.target.value) / 100 * maxDur;
         this.visualizer.seek(targetSec);
-        this.timeDisplay.textContent = `${this.formatTime(targetSec)} / ${this.formatTime(maxDur)}`;
+        this.updatePlaybackDisplay(targetSec);
       });
     }
     updatePlayPauseIcon() {
@@ -3103,13 +3174,24 @@ ${downchartedNotes}
         this.pauseIcon.style.display = "none";
       }
     }
+    updatePlaybackDisplay(timeSec = this.visualizer.currentTime) {
+      const maxDur = this.visualizer.getDuration();
+      this.timelineSlider.value = maxDur > 0 ? timeSec / maxDur * 100 : 0;
+      this.timeDisplay.textContent = `${this.formatTime(timeSec)} / ${this.formatTime(maxDur)}`;
+    }
+    updatePlaybackAvailability() {
+      const label = I18n.t(this.visualizer.hasAudio() ? "inspector.playWithAudio" : "inspector.playChartOnly");
+      this.btnPlayPause.title = label;
+      this.btnPlayPause.setAttribute("aria-label", label);
+    }
     handleFileList(fileList) {
       if (!fileList || fileList.length === 0) return;
+      let nextItem = null;
       for (const file of fileList) {
         const name = file.name;
         const lower = name.toLowerCase();
         if (lower.endsWith(".zip") || lower.endsWith(".sng") || lower.endsWith(".chart") || lower.endsWith(".mid") || lower.endsWith(".midi") || lower.endsWith(".rb3con") || lower.endsWith(".con") || lower.endsWith(".live") || lower.endsWith(".pirs")) {
-          const item = {
+          nextItem = {
             id: `song_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
             file,
             name,
@@ -3119,46 +3201,54 @@ ${downchartedNotes}
             errorMsg: null,
             processedData: null
           };
-          this.queue.push(item);
+          break;
         }
       }
+      if (!nextItem) return;
+      this.queue = [nextItem];
+      this.activeItem = null;
+      this.resetInspector();
+      this.inspectingTitle.textContent = nextItem.name;
       this.renderQueue();
-      this.btnProcessAll.disabled = this.queue.length === 0;
-      if (this.queue.length === 1 && this.queue[0].status === "pending") {
-        this.processQueueItem(this.queue[0]);
-      }
+      this.btnProcessFile.disabled = false;
     }
     renderQueue() {
       const count = this.queue.length;
-      const countKey = count === 1 ? "queue.songsCount" : "queue.songsCountPlural";
-      this.queueCounter.textContent = I18n.t(countKey, { n: count });
+      this.queueCounter.textContent = I18n.t(count === 1 ? "file.oneFile" : "file.noFile");
       if (this.queue.length === 0) {
-        this.queueList.innerHTML = `
-        <div class="queue-empty-state">
-          <p>${I18n.t("queue.empty")}</p>
-        </div>
-      `;
-        this.btnProcessAll.disabled = true;
-        this.btnDownloadAll.disabled = true;
+        this.queueList.innerHTML = "";
+        this.btnProcessFile.disabled = true;
+        this.btnClearQueue.disabled = true;
+        this.conversionProgress.hidden = true;
+        this.selectedFileOverlay.hidden = true;
+        this.dropzone.classList.remove("has-file");
+        this.dropzone.classList.remove("is-processing");
         return;
       }
-      const hasDone = this.queue.some((i) => i.status === "done");
-      this.btnDownloadAll.disabled = !hasDone;
+      const currentItem = this.queue[0];
+      this.btnProcessFile.disabled = currentItem.status === "processing" || currentItem.status === "done";
+      this.btnClearQueue.disabled = currentItem.status === "processing";
+      this.conversionProgress.hidden = currentItem.status !== "processing";
+      this.selectedFileName.textContent = currentItem.name;
+      this.selectedFileOverlay.hidden = false;
+      this.dropzone.classList.add("has-file");
+      this.dropzone.classList.toggle("is-processing", currentItem.status === "processing");
       this.queueList.innerHTML = this.queue.map((item) => {
         const isActive = this.activeItem && this.activeItem.id === item.id;
         const sizeStr = this.formatFileSize(item.size);
+        const safeName = this.escapeHtml(item.name);
         let statusBadge = `<span class="status-badge pending">${I18n.t("status.pending")}</span>`;
         if (item.status === "processing") {
           statusBadge = `<span class="status-badge processing">${I18n.t("status.processing")}</span>`;
         } else if (item.status === "done") {
           statusBadge = `<span class="status-badge done">${I18n.t("status.done")}</span>`;
         } else if (item.status === "error") {
-          statusBadge = `<span class="status-badge error">${I18n.t("status.error", { msg: item.errorMsg || "Failed" })}</span>`;
+          statusBadge = `<span class="status-badge error">${I18n.t("status.error", { msg: this.escapeHtml(item.errorMsg || "Failed") })}</span>`;
         }
         return `
         <div class="queue-item ${isActive ? "active" : ""}" data-id="${item.id}">
           <div class="queue-item-info">
-            <div class="queue-item-title" title="${item.name}">${item.name}</div>
+            <div class="queue-item-title" title="${safeName}">${safeName}</div>
             <div class="queue-item-meta">
               <span>${sizeStr}</span>
               <span>•</span>
@@ -3167,33 +3257,29 @@ ${downchartedNotes}
           </div>
           <div class="queue-actions">
             ${item.status === "done" ? `
-              <button class="btn-icon btn-inspect" data-id="${item.id}" title="${I18n.t("tooltip.inspect")}">
+              <button class="btn-secondary btn-inspect" data-id="${item.id}">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                   <circle cx="12" cy="12" r="3"></circle>
                 </svg>
+                <span>${I18n.t("btn.inspect")}</span>
               </button>
-              <button class="btn-icon btn-download" data-id="${item.id}" title="${I18n.t("tooltip.download")}">
+              <button class="btn-primary btn-download" data-id="${item.id}">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                   <polyline points="7 10 12 15 17 10"></polyline>
                   <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
+                <span>${I18n.t("btn.download")}</span>
               </button>
             ` : ""}
-            <button class="btn-icon btn-remove" data-id="${item.id}" title="${I18n.t("tooltip.remove")}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
           </div>
         </div>
       `;
       }).join("");
       this.queueList.querySelectorAll(".queue-item").forEach((el) => {
         el.addEventListener("click", (e) => {
-          if (e.target.closest(".btn-icon")) return;
+          if (e.target.closest("button")) return;
           const id = el.dataset.id;
           const item = this.queue.find((i) => i.id === id);
           if (item && item.processedData) {
@@ -3219,14 +3305,6 @@ ${downchartedNotes}
           }
         });
       });
-      this.queueList.querySelectorAll(".btn-remove").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const id = btn.dataset.id;
-          this.queue = this.queue.filter((i) => i.id !== id);
-          this.renderQueue();
-        });
-      });
     }
     async processQueueItem(item) {
       if (item.status === "processing" || item.status === "done") return;
@@ -3247,21 +3325,22 @@ ${downchartedNotes}
         } else {
           result = await ZipHandler.processSingleFile(item.file, options);
         }
+        if (this.queue[0]?.id !== item.id) return;
         item.status = "done";
         item.processedData = result;
         this.inspectItem(item);
       } catch (err) {
+        if (this.queue[0]?.id !== item.id) return;
         console.error(`Error processing ${item.name}:`, err);
         item.status = "error";
         item.errorMsg = err.message || "Processing failed";
       }
       this.renderQueue();
     }
-    async processAllQueue() {
-      const pendingItems = this.queue.filter((i) => i.status === "pending");
-      for (const item of pendingItems) {
-        await this.processQueueItem(item);
-      }
+    async processCurrentFile() {
+      const item = this.queue[0];
+      if (!item || item.status === "processing" || item.status === "done") return;
+      await this.processQueueItem(item);
     }
     updateInstrumentSelectOptions(instruments = null) {
       const available = instruments || this.visualizer?.parsedChart?.stats?.instrumentsFound || ["Single"];
@@ -3278,6 +3357,7 @@ ${downchartedNotes}
     }
     inspectItem(item) {
       this.activeItem = item;
+      this.setInspectorEnabled(true);
       const songInfo = item.processedData.songInfo;
       const songName = songInfo.song.name || item.name;
       const artist = songInfo.song.artist || "Unknown";
@@ -3286,6 +3366,9 @@ ${downchartedNotes}
       this.updateInstrumentSelectOptions(instruments);
       const targetSection = `${this.currentDifficulty}${this.currentInstrument}`;
       this.visualizer.loadChart(songInfo, targetSection);
+      this.visualizer.loadAudio(item.processedData.audioBlob);
+      this.updatePlaybackAvailability();
+      this.updatePlaybackDisplay(0);
       this.updateStatsDisplay(songInfo, targetSection);
       this.renderQueue();
     }
@@ -3328,86 +3411,43 @@ ${downchartedNotes}
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }
-    async downloadAllProcessed() {
-      const doneItems = this.queue.filter((i) => i.status === "done" && i.processedData);
-      if (doneItems.length === 0) return;
-      if (doneItems.length === 1) {
-        this.downloadItem(doneItems[0]);
-        return;
-      }
-      const JSZip = window.JSZip;
-      const masterZip = new JSZip();
-      for (const item of doneItems) {
-        if (item.processedData.isChartOnly) {
-          masterZip.file(item.name, item.processedData.chartText);
-        } else if (item.name.toLowerCase().endsWith(".sng")) {
-          masterZip.file(item.name.replace(/\.sng$/i, "_fixed.sng"), item.processedData.outputBlob);
-        } else if (item.processedData.outputName) {
-          masterZip.file(item.processedData.outputName, item.processedData.outputBlob);
-        } else {
-          masterZip.file(item.name.replace(/\.zip$/i, "_fixed.zip"), item.processedData.outputBlob);
-        }
-      }
-      const masterBlob = await masterZip.generateAsync({ type: "blob" });
-      const url = URL.createObjectURL(masterBlob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "CloneHero_Fixed_Songs_Batch.zip";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
     clearQueue() {
       this.queue = [];
       this.activeItem = null;
+      this.visualizer.pause();
+      this.updatePlayPauseIcon();
       this.renderQueue();
+      this.resetInspector();
     }
-    loadDemoChart() {
-      const res = 192;
-      let demoChart = `[Song]
-{
-  Name = "Through the Fire and Flames (Demo Sample)"
-  Artist = "DragonForce"
-  Charter = "Clone Hero Tools"
-  Resolution = ${res}
-  Offset = 0
-  Player2 = bass
-  Difficulty = 0
-  PreviewStart = 0
-  PreviewEnd = 0
-  Genre = "power metal"
-  MediaType = "cd"
-}
-[SyncTrack]
-{
-  0 = TS 4
-  0 = B 200000
-}
-[Events]
-{
-  0 = E "section Intro"
-}
-[ExpertSingle]
-{
-`;
-      for (let i = 0; i < 64; i++) {
-        const tick = i * 48;
-        const lane = i % 5;
-        demoChart += `  ${tick} = N ${lane} 0
-`;
-        if (i % 8 === 0) {
-          demoChart += `  ${tick} = N ${(lane + 1) % 5} 0
-`;
-        }
+    resetInspector() {
+      this.visualizer.pause();
+      this.visualizer.clearAudio();
+      this.visualizer.parsedChart = null;
+      this.visualizer.currentSectionKey = null;
+      this.visualizer.currentTime = 0;
+      this.inspectingTitle.textContent = "";
+      this.timelineSlider.value = 0;
+      this.timeDisplay.textContent = "0:00 / 0:00";
+      this.statNotes.textContent = "0";
+      this.statChords.textContent = "0";
+      this.statBpm.textContent = "—";
+      this.statRes.textContent = "—";
+      this.updateInstrumentSelectOptions(["Single"]);
+      this.updatePlaybackAvailability();
+      this.setInspectorEnabled(false);
+      this.visualizer.draw();
+    }
+    setInspectorEnabled(enabled) {
+      this.inspectorPanel.classList.toggle("is-empty", !enabled);
+      this.diffTabs.querySelectorAll(".diff-tab").forEach((tab) => {
+        tab.disabled = !enabled;
+      });
+      this.instrumentSelect.disabled = !enabled;
+      this.btnPlayPause.disabled = !enabled;
+      this.timelineSlider.disabled = !enabled;
+      if (enabled) {
+        requestAnimationFrame(() => this.visualizer.resize());
       }
-      demoChart += `}
-`;
-      const result = DownchartEngine.processChart(demoChart);
-      const fullChart = ChartParser.parse(result.chartText);
-      this.visualizer.loadChart(fullChart, "ExpertSingle");
-      this.inspectingTitle.textContent = "DragonForce - Demo Sample";
-      this.updateStatsDisplay(fullChart, "ExpertSingle");
     }
     formatTime(sec) {
       const m = Math.floor(sec / 60);
@@ -3418,6 +3458,9 @@ ${downchartedNotes}
       if (bytes < 1024) return `${bytes} B`;
       if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
       return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+    escapeHtml(value) {
+      return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");
     }
   };
   document.addEventListener("DOMContentLoaded", () => {
