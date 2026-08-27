@@ -998,6 +998,8 @@ ${downchartedNotes}
       const files = Object.keys(zip.files);
       log(`Found ${files.length} items in archive`);
       let chartPath = null;
+      let midiPath = null;
+      let iniPath = null;
       const midiPaths = [];
       for (const f of files) {
         const lower = f.toLowerCase();
@@ -1043,10 +1045,10 @@ ${downchartedNotes}
       log("Generating Hard, Medium, and Easy difficulties...");
       const result = DownchartEngine.processChart(chartContent, options);
       if (!result.modified) {
-        log("ℹ Chart already has all difficulties or has no Expert track.");
+        log("\u2139 Chart already has all difficulties or has no Expert track.");
       } else {
         const genSummary = result.stats.instruments.map((i) => `${i.instrument}: +[${i.generated.join(", ")}]`).join("; ");
-        log(`✓ Generated difficulties: ${genSummary}`);
+        log(`\u2713 Generated difficulties: ${genSummary}`);
       }
       zip.file(targetChartPath, result.chartText);
       const parsedChart = ChartParser.parse(result.chartText);
@@ -1064,7 +1066,7 @@ ${downchartedNotes}
         compression: "DEFLATE",
         compressionOptions: { level: 6 }
       });
-      log(`✓ Successfully processed ${zipFile.name}`);
+      log(`\u2713 Successfully processed ${zipFile.name}`);
       return {
         success: true,
         originalName: zipFile.name,
@@ -1679,10 +1681,10 @@ ${downchartedNotes}
       log("Generating Hard, Medium, and Easy difficulties...");
       const result = DownchartEngine.processChart(chartContent, options);
       if (!result.modified) {
-        log("ℹ Chart already has all difficulties or has no Expert track.");
+        log("\u2139 Chart already has all difficulties or has no Expert track.");
       } else {
         const genSummary = result.stats.instruments.map((i) => `${i.instrument}: +[${i.generated.join(", ")}]`).join("; ");
-        log(`✓ Generated difficulties: ${genSummary}`);
+        log(`\u2713 Generated difficulties: ${genSummary}`);
       }
       parsedSng.files.set(chartKey, textEncoder.encode(result.chartText));
       const parsedChart = ChartParser.parse(result.chartText);
@@ -1697,7 +1699,7 @@ ${downchartedNotes}
       log("Repacking .sng package...");
       const outputBuffer = this.generate(parsedSng);
       const outputBlob = new Blob([outputBuffer], { type: "application/octet-stream" });
-      log(`✓ Successfully processed ${sngFile.name}`);
+      log(`\u2713 Successfully processed ${sngFile.name}`);
       return {
         success: true,
         originalName: sngFile.name,
@@ -1745,7 +1747,7 @@ ${downchartedNotes}
       // Status Badges
       "status.pending": "Pending",
       "status.processing": "Processing...",
-      "status.done": "✓ Fixed (EMHX)",
+      "status.done": "\u2713 Fixed (EMHX)",
       "status.error": "Error: {msg}",
       // Inspector
       "inspector.title": "Live Chart Inspector & Highway",
@@ -1771,28 +1773,28 @@ ${downchartedNotes}
       "stat.res": "Resolution",
       // Config Panel
       "config.title": "Downchart Generation Rules",
-      "config.desc": "Calculated according to Moonscraper standards: Medium limits to 8th notes and 2-note chords (remaps Orange 4 → Blue 3); Easy limits to quarter notes and 1 note (remaps Blue/Orange ≥3 → Yellow 2).",
+      "config.desc": "Calculated according to Moonscraper standards: Medium limits to 8th notes and 2-note chords (remaps Orange 4 \u2192 Blue 3); Easy limits to quarter notes and 1 note (remaps Blue/Orange \u22653 \u2192 Yellow 2).",
       "config.forceReplace": "Overwrite existing lower difficulties (Force Replace)",
       // Footer
       "footer.credits": 'Thanks to <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (original repository) and <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (this project).'
     },
     "pt-br": {
       // Hero
-      "hero.tagline": "Converta <span>Charts Só-Expert</span> em EMHX Completo",
-      "hero.sub": "Downcharting automático idêntico ao Moonscraper de Expert para Hard, Medium e Easy. Executa 100% no seu navegador com zero uploads.",
+      "hero.tagline": "Converta <span>Charts S\xF3-Expert</span> em EMHX Completo",
+      "hero.sub": "Downcharting autom\xE1tico id\xEAntico ao Moonscraper de Expert para Hard, Medium e Easy. Executa 100% no seu navegador com zero uploads.",
       "pill.formats": "Suporte a .chart, .sng, .mid e .zip",
       "pill.privacy": "100% No Navegador & Privado",
       "pill.engine": "Algoritmo de Downchart Moonscraper",
       // Dropzone
-      "dropzone.title": "Arraste & Solte as Músicas Aqui",
+      "dropzone.title": "Arraste & Solte as M\xFAsicas Aqui",
       "dropzone.subtitle": "Solte arquivos <code>.chart</code>, <code>.sng</code>, <code>.mid</code>, <code>.zip</code> ou selecione uma pasta",
       "btn.selectFiles": "Selecionar Arquivos (.zip, .sng, .chart, .mid)",
-      "btn.selectFolder": "Selecionar Pasta de Músicas",
+      "btn.selectFolder": "Selecionar Pasta de M\xFAsicas",
       // Queue Panel
-      "queue.title": "Fila de Músicas",
-      "queue.songsCount": "{n} música",
-      "queue.songsCountPlural": "{n} músicas",
-      "queue.empty": "Nenhuma música adicionada ainda. Arraste arquivos acima.",
+      "queue.title": "Fila de M\xFAsicas",
+      "queue.songsCount": "{n} m\xFAsica",
+      "queue.songsCountPlural": "{n} m\xFAsicas",
+      "queue.empty": "Nenhuma m\xFAsica adicionada ainda. Arraste arquivos acima.",
       "btn.processAll": "Processar Todas",
       "btn.downloadAll": "Baixar Todas (ZIP)",
       "tooltip.clearQueue": "Limpar Fila",
@@ -1802,7 +1804,7 @@ ${downchartedNotes}
       // Status Badges
       "status.pending": "Pendente",
       "status.processing": "Processando...",
-      "status.done": "✓ Corrigido (EMHX)",
+      "status.done": "\u2713 Corrigido (EMHX)",
       "status.error": "Erro: {msg}",
       // Inspector
       "inspector.title": "Inspetor de Chart & Highway em Tempo Real",
@@ -1813,8 +1815,8 @@ ${downchartedNotes}
       // Difficulties
       "diff.expert": "Expert",
       "diff.hard": "Hard",
-      "diff.medium": "Médio",
-      "diff.easy": "Fácil",
+      "diff.medium": "M\xE9dio",
+      "diff.easy": "F\xE1cil",
       // Instruments
       "inst.Single": "Guitarra Solo",
       "inst.DoubleBass": "Baixo",
@@ -1825,13 +1827,13 @@ ${downchartedNotes}
       "stat.totalNotes": "Total de Notas",
       "stat.chords": "Acordes",
       "stat.bpm": "BPM",
-      "stat.res": "Resolução",
+      "stat.res": "Resolu\xE7\xE3o",
       // Config Panel
-      "config.title": "Regras de Geração de Downchart",
-      "config.desc": "Calculado de acordo com o padrão do Moonscraper: Médio limita a colcheias e acordes de 2 notas (remapeia Laranja 4 → Azul 3); Fácil limita a semínimas e 1 nota (remapeia Azul/Laranja ≥3 → Amarelo 2).",
-      "config.forceReplace": "Sobrescrever dificuldades inferiores existentes (Substituição Forçada)",
+      "config.title": "Regras de Gera\xE7\xE3o de Downchart",
+      "config.desc": "Calculado de acordo com o padr\xE3o do Moonscraper: M\xE9dio limita a colcheias e acordes de 2 notas (remapeia Laranja 4 \u2192 Azul 3); F\xE1cil limita a sem\xEDnimas e 1 nota (remapeia Azul/Laranja \u22653 \u2192 Amarelo 2).",
+      "config.forceReplace": "Sobrescrever dificuldades inferiores existentes (Substitui\xE7\xE3o For\xE7ada)",
       // Footer
-      "footer.credits": 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (repositório original) e <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (este projeto).'
+      "footer.credits": 'Agradecimentos a <a href="https://github.com/TuckerWarlock/clone-hero-tools" target="_blank" rel="noopener">TuckerWarlock/clone-hero-tools</a> (reposit\xF3rio original) e <a href="https://github.com/IagoHale/clone-hero-tools-gui" target="_blank" rel="noopener">IagoHale/clone-hero-tools-gui</a> (este projeto).'
     }
   };
   var I18n = class {
@@ -2374,7 +2376,7 @@ ${downchartedNotes}
             <div class="queue-item-title" title="${item.name}">${item.name}</div>
             <div class="queue-item-meta">
               <span>${sizeStr}</span>
-              <span>•</span>
+              <span>\u2022</span>
               ${statusBadge}
             </div>
           </div>

@@ -35,6 +35,8 @@ export class ZipHandler {
 
     // Detect structure (flat or wrapped folder)
     let chartPath = null;
+    let midiPath = null;
+    let iniPath = null;
     const midiPaths = [];
     for (const f of files) {
       const lower = f.toLowerCase();

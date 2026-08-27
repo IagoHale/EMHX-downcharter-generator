@@ -849,4 +849,41 @@ test('DownchartEngine remaps open notes (lane 7) to Green (lane 0) on Medium and
   assert.ok(!easyNotes.includes('N 7'));
 });
 
+test('ZipHandler.processZipFile processes zip archives containing song.ini without ReferenceError', async () => {
+  const { ZipHandler } = await import('../web/js/zip-handler.js');
+
+  const filesMap = {
+    'Pitty - Na Sua Estante/notes.chart': {
+      async: async (type) => `[Song]\n{\n  Resolution = 192\n}\n[ExpertSingle]\n{\n  0 = N 0 0\n}\n`
+    },
+    'Pitty - Na Sua Estante/song.ini': {
+      async: async (type) => `[song]\nname = Na Sua Estante\nartist = Pitty\n`
+    }
+  };
+
+  const writtenFiles = {};
+  const mockZip = {
+    files: filesMap,
+    file: (name, content) => { writtenFiles[name] = content; },
+    remove: (name) => { delete filesMap[name]; },
+    generateAsync: async () => new Blob(['mock-zip-binary'])
+  };
+
+  globalThis.window = globalThis.window || {};
+  globalThis.window.JSZip = {
+    loadAsync: async () => mockZip
+  };
+
+  const mockFile = { name: 'Pitty - Na Sua Estante (RanthFox).zip' };
+  const result = await ZipHandler.processZipFile(mockFile);
+
+  assert.equal(result.success, true);
+  assert.equal(result.songInfo.song.name, 'Na Sua Estante');
+  assert.equal(result.songInfo.song.artist, 'Pitty');
+  assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[HardSingle]'));
+  assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[MediumSingle]'));
+  assert.ok(writtenFiles['Pitty - Na Sua Estante/notes.chart'].includes('[EasySingle]'));
+});
+
+
 
